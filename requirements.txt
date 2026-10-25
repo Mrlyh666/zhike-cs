@@ -1,8 +1,8 @@
-fastapi
-uvicorn
-langchain-openai
-langchain-core
-pydantic-settings
-httpx
-pytest
-pytest-asyncio
+fastapi==0.136.3
+uvicorn==0.47.0
+langchain-openai==1.2.2
+langchain-core==1.4.0
+pydantic-settings==2.14.1
+httpx==0.28.1
+pytest==9.1.1
+pytest-asyncio==1.4.0
