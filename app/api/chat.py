@@ -58,6 +58,8 @@ async def chat(req: ChatRequest) -> StreamingResponse:
         try:
             async for chunk in llm.astream(trimmed):
                 text = chunk.content
+                if not text:
+                    continue  # 思考模型的推理 chunk content 为空,不推给客户端
                 buf.append(text)
                 yield _sse({"content": text})
             yield _SSE_DONE
