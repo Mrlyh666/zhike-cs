@@ -1,4 +1,4 @@
-"""对话接口:/chat(SSE 逐 token 流式)+ /health。
+"""对话接口:/chat(SSE 逐 token 流式)、/extract(售后结构化 JSON)、/health。
 
 每轮流程:取会话历史 → 拼 system + 历史 + 本轮 user → 按 token 预算裁剪
 → astream 逐块推 SSE → 完整回复入库(断连不入库半截)。

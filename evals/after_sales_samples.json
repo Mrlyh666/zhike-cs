@@ -1,0 +1,9 @@
+[
+  {"text": "我买的手机三天前到的,屏幕是碎的,订单号 DD20260101,想退款", "expected": {"order_id": "DD20260101", "request_type": "质量问题", "expected_solution": "退款"}},
+  {"text": "下单用的地址写错了,订单 DD20260202 还没发货,麻烦帮我改成换货", "expected": {"order_id": "DD20260202", "request_type": "换货", "expected_solution": "修改地址并换货"}},
+  {"text": "尺码买大了,订单号 DD20260303,想退回去换个 M 码", "expected": {"order_id": "DD20260303", "request_type": "退货", "expected_solution": "退货换 M 码"}},
+  {"text": "都下单五天了一直没物流信息,订单 DD20260404 到底发没发货?", "expected": {"order_id": "DD20260404", "request_type": "物流发货", "expected_solution": "查询物流状态"}},
+  {"text": "东西用了一周就坏了,也没什么要求,你们看着给个说法吧", "expected": {"order_id": null, "request_type": "质量问题", "expected_solution": null}},
+  {"text": "我的订单 DD20260506 不想要了,帮我退钱", "expected": {"order_id": "DD20260506", "request_type": "退款", "expected_solution": "退款"}},
+  {"text": "你们这个店是骗子吧,我要投诉到底", "expected": {"order_id": null, "request_type": "其他", "expected_solution": null}}
+]
