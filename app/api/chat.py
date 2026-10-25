@@ -1,0 +1,58 @@
+"""对话接口:/chat(SSE 逐 token 流式)+ /health。
+
+每轮流程:取会话历史 → 拼 system + 历史 + 本轮 user → 按 token 预算裁剪
+→ astream 逐块推 SSE → 完整回复入库(断连不入库半截)。
+"""
+import json
+from uuid import uuid4
+
+from fastapi import APIRouter
+from fastapi.responses import StreamingResponse
+from langchain_core.messages import HumanMessage
+
+from app.context.session import SessionStore, trim_to_budget
+from app.core.config import settings
+from app.core.llm import get_llm
+from app.prompts.system import get_system_message
+from app.schemas.chat import ChatRequest
+
+router = APIRouter()
+
+store = SessionStore()
+
+
+def _sse(obj: dict) -> str:
+    return f"data: {json.dumps(obj, ensure_ascii=False)}\n\n"
+
+
+_SSE_DONE = "data: [DONE]\n\n"
+
+
+@router.get("/health")
+def health() -> dict:
+    return {"status": "ok"}
+
+
+@router.post("/chat")
+async def chat(req: ChatRequest) -> StreamingResponse:
+    sid = req.session_id or uuid4().hex
+    full = [get_system_message(), *store.get_messages(sid), HumanMessage(req.message)]
+    trimmed = trim_to_budget(full, settings.max_context_tokens)
+    llm = get_llm()
+
+    async def event_stream():
+        buf: list[str] = []
+        try:
+            async for chunk in llm.astream(trimmed):
+                text = chunk.content
+                buf.append(text)
+                yield _sse({"content": text})
+            yield _SSE_DONE
+            store.append(sid, req.message, "".join(buf))
+        except GeneratorExit:
+            return  # 客户端断连:不存半截回复(Review Focus 5)
+        except Exception as e:
+            yield _sse({"error": str(e)})  # Review Focus 3:错误可判定
+            yield _SSE_DONE
+
+    return StreamingResponse(event_stream(), media_type="text/event-stream")
