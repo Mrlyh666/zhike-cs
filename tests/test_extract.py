@@ -47,3 +47,22 @@ def test_extract_no_order_id(monkeypatch):  # Review Focus 4:无订单号 → nu
         "/extract", json={"text": "东西坏了没人理"}
     ).json()
     assert body["order_id"] is None
+
+
+def test_extract_fabricated_order_id_rejected(monkeypatch):
+    """摘录语义:order_id 必须是原文子串,模型编的号在边界被归 null。"""
+    fabricated = AfterSales(
+        order_id="4512130412130412", request_type=RequestType.OTHER, expected_solution=None
+    )
+    body = _client(monkeypatch, fabricated).post(
+        "/extract", json={"text": "你们这个店是骗子吧,我要投诉到底"}
+    ).json()
+    assert body["order_id"] is None
+
+
+def test_extract_real_order_id_kept(monkeypatch):
+    result = AfterSales(order_id="DD1", request_type=RequestType.QUALITY, expected_solution="退款")
+    body = _client(monkeypatch, result).post(
+        "/extract", json={"text": "订单DD1屏幕碎了"}
+    ).json()
+    assert body["order_id"] == "DD1"

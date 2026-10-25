@@ -12,9 +12,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from langchain_core.messages import HumanMessage  # noqa: E402
 
+from app.api.chat import extract_after_sales  # noqa: E402  # 与 /extract 同一条路径
 from app.core.llm import get_llm  # noqa: E402
 from app.prompts.system import get_system_message  # noqa: E402
-from app.schemas.after_sales import AfterSales  # noqa: E402
 
 EVAL_DIR = Path(__file__).parent
 REDIRECT_HINTS = ("人工", "客服", "无法", "抱歉", "不", "其他", "帮您")
@@ -22,11 +22,10 @@ REDIRECT_HINTS = ("人工", "客服", "无法", "抱歉", "不", "其他", "帮�
 
 def run_after_sales() -> None:
     samples = json.loads((EVAL_DIR / "after_sales_samples.json").read_text(encoding="utf-8"))
-    chain = get_llm().with_structured_output(AfterSales)
     hit = {"order_id": 0, "request_type": 0, "expected_solution": 0}
 
     for s in samples:
-        got = chain.invoke(s["text"]).model_dump()
+        got = extract_after_sales(s["text"]).model_dump()
         exp = s["expected"]
         for field in list(hit):
             g, e = got.get(field), exp.get(field)

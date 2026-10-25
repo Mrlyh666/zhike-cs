@@ -8,7 +8,7 @@ from uuid import uuid4
 
 from fastapi import APIRouter
 from fastapi.responses import StreamingResponse
-from langchain_core.messages import HumanMessage
+from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel
 
 from app.context.session import SessionStore, trim_to_budget
@@ -39,11 +39,28 @@ class ExtractRequest(BaseModel):
     text: str
 
 
+def extract_after_sales(text: str) -> AfterSales:
+    """售后描述 → AfterSales:/extract 与评估集共用的同一条提取路径。"""
+    guide = SystemMessage(
+        content="从用户留言中提取售后信息。用户原文没有出现订单号时,"
+        "order_id 必须填 null,禁止填 'unknown'、'1' 等任何占位或编造值;"
+        "request_type 拿不准时选'其他'。"
+    )
+    result = (
+        get_llm()
+        .with_structured_output(AfterSales)
+        .invoke([guide, HumanMessage(text)])
+    )
+    if result.order_id and result.order_id not in text:
+        # 摘录语义:order_id 必须是用户原文子串,模型编造的号在此边界归 null
+        result = result.model_copy(update={"order_id": None})
+    return result
+
+
 @router.post("/extract")
 def extract(req: ExtractRequest) -> dict:
     """售后描述 → 结构化 JSON(spec §10);非流式,直接返回解析结果。"""
-    result = get_llm().with_structured_output(AfterSales).invoke(req.text)
-    return result.model_dump()
+    return extract_after_sales(req.text).model_dump()
 
 
 @router.post("/chat")
