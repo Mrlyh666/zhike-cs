@@ -9,11 +9,13 @@ from uuid import uuid4
 from fastapi import APIRouter
 from fastapi.responses import StreamingResponse
 from langchain_core.messages import HumanMessage
+from pydantic import BaseModel
 
 from app.context.session import SessionStore, trim_to_budget
 from app.core.config import settings
 from app.core.llm import get_llm
 from app.prompts.system import get_system_message
+from app.schemas.after_sales import AfterSales
 from app.schemas.chat import ChatRequest
 
 router = APIRouter()
@@ -31,6 +33,17 @@ _SSE_DONE = "data: [DONE]\n\n"
 @router.get("/health")
 def health() -> dict:
     return {"status": "ok"}
+
+
+class ExtractRequest(BaseModel):
+    text: str
+
+
+@router.post("/extract")
+def extract(req: ExtractRequest) -> dict:
+    """售后描述 → 结构化 JSON(spec §10);非流式,直接返回解析结果。"""
+    result = get_llm().with_structured_output(AfterSales).invoke(req.text)
+    return result.model_dump()
 
 
 @router.post("/chat")
