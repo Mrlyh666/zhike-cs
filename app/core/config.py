@@ -7,6 +7,7 @@ class Settings(BaseSettings):
     model_name: str = "deepseek-chat"
     api_key: str = ""
     max_context_tokens: int = 4096
+    db_url: str = "mysql+pymysql://root:root@localhost:3306/mewhelp?charset=utf8mb4"
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
