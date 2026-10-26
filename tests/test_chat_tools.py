@@ -11,11 +11,33 @@ import json  # noqa: E402
 from types import SimpleNamespace  # noqa: E402
 
 from fastapi.testclient import TestClient  # noqa: E402
-from langchain_core.messages import ToolMessage  # noqa: E402
+from langchain_core.messages import (  # noqa: E402
+    AIMessageChunk,
+    ToolMessage,
+)
 
 
-def _chunk(content="", tool_calls=None):
-    return SimpleNamespace(content=content, tool_calls=tool_calls or [])
+def _chunk(content=""):
+    """纯文本 chunk(模拟内容流式增量)。"""
+    return SimpleNamespace(content=content)
+
+
+def _tc_chunks(name: str, args: dict, call_id: str):
+    """模拟真实流式:一个 tool_call 拆成 3 个 AIMessageChunk 碎片
+    (首个带 name/id,后续为 args JSON 增量),验证聚合逻辑。"""
+    raw = json.dumps(args, ensure_ascii=False)
+    mid = max(1, len(raw) // 2)
+    return [
+        AIMessageChunk(content="", tool_call_chunks=[
+            {"name": name, "args": "", "id": call_id, "index": 0}
+        ]),
+        AIMessageChunk(content="", tool_call_chunks=[
+            {"name": "", "args": raw[:mid], "id": None, "index": 0}
+        ]),
+        AIMessageChunk(content="", tool_call_chunks=[
+            {"name": "", "args": raw[mid:], "id": None, "index": 0}
+        ]),
+    ]
 
 
 class FakeLLM:
@@ -72,10 +94,8 @@ def test_no_tool_intent_streams_like_ch01(monkeypatch):
 
 # 场景 2:第一枪 tool_calls → tool 状态帧 → 第二枪收到 ToolMessage → 落库两条
 def test_tool_call_full_flow(monkeypatch):
-    tc = [{"name": "query_faq", "args": {"keyword": "退货"}, "id": "c1",
-           "type": "tool_call"}]
     fake = FakeLLM([
-        [_chunk(tool_calls=tc)],
+        _tc_chunks("query_faq", {"keyword": "退货"}, "c1"),
         [_chunk("退货政策如下")],
     ])
     cl = _client(monkeypatch, fake)
@@ -108,10 +128,9 @@ def test_tool_call_full_flow(monkeypatch):
 
 # 场景 3:第一枪混合输出(文本+tool_calls)→ 文本先于状态帧
 def test_mixed_text_then_tool_frame(monkeypatch):
-    tc = [{"name": "query_order", "args": {"order_id": "1001"}, "id": "c2",
-           "type": "tool_call"}]
     fake = FakeLLM([
-        [_chunk("我帮您查一下"), _chunk(tool_calls=tc)],
+        [_chunk("我帮您查一下"), *_tc_chunks("query_order",
+                                            {"order_id": "1001"}, "c2")],
         [_chunk("订单已发货")],
     ])
     cl = _client(monkeypatch, fake)
@@ -122,13 +141,9 @@ def test_mixed_text_then_tool_frame(monkeypatch):
 
 # 场景 4:第二枪再带 tool_calls 且 content 空 → 兜底文本帧
 def test_second_shot_tool_calls_empty_content_fallback(monkeypatch):
-    tc1 = [{"name": "query_order", "args": {"order_id": "1001"}, "id": "c1",
-            "type": "tool_call"}]
-    tc2 = [{"name": "query_order", "args": {"order_id": "1002"}, "id": "c3",
-            "type": "tool_call"}]
     fake = FakeLLM([
-        [_chunk(tool_calls=tc1)],
-        [_chunk(tool_calls=tc2)],  # 第二枪仍只给 tool_calls,无 content
+        _tc_chunks("query_order", {"order_id": "1001"}, "c1"),
+        _tc_chunks("query_order", {"order_id": "1002"}, "c3"),
     ])
     cl = _client(monkeypatch, fake)
     r = cl.post("/chat", json={"session_id": "t4", "message": "查订单"})
@@ -160,11 +175,10 @@ def test_db_unavailable_degrades(monkeypatch):
 
 # 场景 6:create_ticket 场景 → conversations.status='handled'(sqlite)
 def test_create_ticket_marks_handled(monkeypatch):
-    tc = [{"name": "create_ticket",
-           "args": {"description": "衣服破了", "ticket_type": "after_sales"},
-           "id": "c9", "type": "tool_call"}]
     fake = FakeLLM([
-        [_chunk(tool_calls=tc)],
+        _tc_chunks("create_ticket",
+                   {"description": "衣服破了", "ticket_type": "after_sales"},
+                   "c9"),
         [_chunk("已为您创建工单")],
     ])
     cl = _client(monkeypatch, fake)

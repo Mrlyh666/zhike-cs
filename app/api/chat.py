@@ -16,6 +16,7 @@ from fastapi import APIRouter
 from fastapi.responses import StreamingResponse
 from langchain_core.messages import (
     AIMessage,
+    AIMessageChunk,
     BaseMessage,
     HumanMessage,
     SystemMessage,
@@ -121,14 +122,21 @@ async def chat(req: ChatRequest) -> StreamingResponse:
 
         try:
             # ---- 第一枪:流式收文本,聚合 tool_calls ----
+            # 流式下 tool_calls 以 tool_call_chunks 片段分散在多个 chunk,
+            # 必须用 AIMessageChunk 相加按 index 重组完整参数(逐 chunk 读
+            # tool_calls 只会拿到碎片,langchain-core 1.x 语义)。
             text_parts: list[str] = []
-            raw_tool_calls: list[dict] = []
+            agg: AIMessageChunk | None = None
             async for chunk in llm_bound.astream(trimmed):
                 if chunk.content:
                     text_parts.append(chunk.content)
                     yield _sse({"content": chunk.content})
-                raw_tool_calls.extend(getattr(chunk, "tool_calls", None) or [])
-            tool_calls = _normalize_tool_calls(raw_tool_calls)
+                if isinstance(chunk, AIMessageChunk):
+                    agg = chunk if agg is None else agg + chunk
+            tool_calls = _normalize_tool_calls(
+                list(agg.tool_calls) if agg is not None and agg.tool_calls
+                else []
+            )
             mixed_text = "".join(text_parts)
 
             if not tool_calls:
@@ -160,6 +168,15 @@ async def chat(req: ChatRequest) -> StreamingResponse:
                     ToolMessage(content=result, tool_call_id=tc["id"])
                 )
 
+            # 落库工具交换(spec §7 3.c:第二枪之前持久化,
+            # 断连/第二枪异常也不丢留痕;append_message 自吞 DB 错误)
+            if conversation_id is not None:
+                append_message(conversation_id, "assistant", mixed_text,
+                               tool_calls=tool_calls)
+                for tc, tm in zip(tool_calls, tool_msgs):
+                    append_message(conversation_id, "tool", tm.content,
+                                   tool_call_id=tc["id"])
+
             # ---- 第二枪:[system, 历史, user, assistant(tool_calls), tool] ----
             second = trim_to_budget(
                 [
@@ -182,14 +199,9 @@ async def chat(req: ChatRequest) -> StreamingResponse:
                 yield _sse({"content": final_text})
             yield _SSE_DONE
 
-            # 落库 + 内存历史(含工具交换,拍板 1)
+            # 落库本轮 user + 最终回答(spec §7 4)+ 内存历史(含工具交换,拍板 1)
             if conversation_id is not None:
                 append_message(conversation_id, "user", req.message)
-                append_message(conversation_id, "assistant", mixed_text,
-                               tool_calls=tool_calls)
-                for tc, tm in zip(tool_calls, tool_msgs):
-                    append_message(conversation_id, "tool", tm.content,
-                                   tool_call_id=tc["id"])
                 append_message(conversation_id, "assistant", final_text)
             memory: list[BaseMessage] = [HumanMessage(req.message)]
             if tool_calls:
