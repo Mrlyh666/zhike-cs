@@ -53,8 +53,31 @@ def run_system_prompt() -> None:
         print(f"  [{verdict}] {s['note']}\n    reply: {reply[:120]}")
 
 
+def run_tool_selection() -> None:
+    """工具选择评估:第一枪 tool_calls 与期望比对(不执行工具,只看选没选对)。"""
+    from app.tools.registry import build_request_tools
+
+    samples = json.loads((EVAL_DIR / "tool_call_samples.json").read_text(encoding="utf-8"))
+    llm = get_llm().bind_tools(build_request_tools(1))
+    hit = 0
+
+    for s in samples:
+        tool_calls = llm.invoke([get_system_message(), HumanMessage(s["text"])]).tool_calls
+        got = tool_calls[0]["name"] if tool_calls else None
+        ok = got == s["expected_tool"]
+        hit += ok
+        verdict = "PASS" if ok else "MISS"
+        exp = s["expected_tool"] or "(不调工具)"
+        print(f"  [{verdict}] got={got or '(无)'} exp={exp}  text={s['text'][:30]}")
+
+    n = len(samples)
+    print(f"\n[tool_selection] 命中率 {hit}/{n}")
+
+
 if __name__ == "__main__":
     print("== 评估集验证:售后结构化提取 ==")
     run_after_sales()
     print("\n== 评估集验证:System Prompt 行为 ==")
     run_system_prompt()
+    print("\n== 评估集验证:工具选择命中率 ==")
+    run_tool_selection()
