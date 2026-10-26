@@ -50,6 +50,7 @@ async def test_run_tool_timeout_returns_tool_error_without_raising():
     result = await run_tool(stub, {})
     payload = json.loads(result)
     assert "tool_error" in payload
+    assert stub.calls == 2  # 只读工具超时后重试 1 次,仍错误
 
 
 @pytest.mark.asyncio
