@@ -5,7 +5,14 @@ from sqlalchemy.orm import sessionmaker
 from app.core.config import settings
 
 # 模块级单例:sqlite:// 内存库下每次 create_engine 都是新库,必须共享
-engine = create_engine(settings.db_url)
+_kwargs: dict = {}
+if settings.db_url.startswith("sqlite"):
+    # TestClient 在独立线程跑端点:内存库须共享单连接并允许跨线程
+    from sqlalchemy.pool import StaticPool
+
+    _kwargs = {"poolclass": StaticPool,
+               "connect_args": {"check_same_thread": False}}
+engine = create_engine(settings.db_url, **_kwargs)
 
 
 def get_engine() -> Engine:

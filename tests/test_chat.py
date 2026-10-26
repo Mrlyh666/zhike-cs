@@ -8,6 +8,9 @@ class FakeLLM:
     def __init__(self, chunks):
         self._chunks = chunks
 
+    def bind_tools(self, tools, **kw):
+        return self  # Ch02 编排每轮绑工具,桩原样返回自身
+
     async def astream(self, messages, **kw):
         for c in self._chunks:
             yield type("Chunk", (), {"content": c})
@@ -41,6 +44,9 @@ def test_chat_keeps_context_across_turns(monkeypatch):  # 验收 2
     seen = {}
 
     class SpyLLM:
+        def bind_tools(self, tools, **kw):
+            return self
+
         async def astream(self, messages, **kw):
             seen["n"] = len(messages)
             yield type("Chunk", (), {"content": "ok"})
@@ -60,6 +66,9 @@ def test_chat_generates_session_id(monkeypatch):
 
 def test_chat_upstream_error(monkeypatch):  # Review Focus 3
     class BoomLLM:
+        def bind_tools(self, tools, **kw):
+            return self
+
         async def astream(self, messages, **kw):
             raise RuntimeError("upstream 500")
             yield  # pragma: no cover

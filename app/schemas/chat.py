@@ -4,4 +4,5 @@ from pydantic import BaseModel
 
 class ChatRequest(BaseModel):
     session_id: str | None = None
+    client_id: str = ""
     message: str
