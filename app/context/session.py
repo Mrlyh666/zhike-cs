@@ -18,7 +18,12 @@ def estimate_tokens(messages: list[BaseMessage]) -> int:
 
 
 def trim_to_budget(messages: list[BaseMessage], budget: int) -> list[BaseMessage]:
-    """按 token 预算裁剪历史,恒留 system(若有)与最新一轮。"""
+    """按 token 预算裁剪历史,恒留 system(若有)与最新一轮。
+
+    以"轮"为原子单位:一个 HumanMessage 起到下一个 HumanMessage 之前的全部
+    消息(含 AIMessage(tool_calls) 及其 ToolMessage)整轮保留或整轮丢弃,
+    避免截断落在工具交换中间留下孤儿 ToolMessage(下一轮请求会被提供商 400)。
+    """
     if not messages:
         return []
 
@@ -29,15 +34,22 @@ def trim_to_budget(messages: list[BaseMessage], budget: int) -> list[BaseMessage
 
     budget_rest = budget - (estimate_tokens([system]) if system else 0)
 
+    # 切轮:每个 HumanMessage 开启新的一轮(Human + 后续 assistant/tool 全归该轮)
+    turns: list[list[BaseMessage]] = []
+    for msg in rest:
+        if isinstance(msg, HumanMessage) or not turns:
+            turns.append([msg])
+        else:
+            turns[-1].append(msg)
+
     kept: list[BaseMessage] = []
     used = 0
-    for msg in reversed(rest):
-        cost = _cost(msg.content)
+    for turn in reversed(turns):
+        cost = estimate_tokens(turn)
         if kept and used + cost > budget_rest:
-            break               # 加不下更旧的了,截断
-        kept.append(msg)        # 最新一条恒收(Review Focus 1:哪怕自己超预算)
+            break               # 加不下更旧的一轮了,整轮截断
+        kept = turn + kept      # 最新一轮恒收(Review Focus 1:哪怕自己超预算)
         used += cost
-    kept.reverse()
 
     result: list[BaseMessage] = [system] if system is not None else []
     return result + kept

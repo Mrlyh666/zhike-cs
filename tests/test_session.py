@@ -1,5 +1,8 @@
-"""Task 2: 内存会话存储 + token 预算裁剪(Review Focus 1/2)。"""
-from langchain_core.messages import SystemMessage, HumanMessage, AIMessage
+"""Task 2: 内存会话存储 + token 预算裁剪(Review Focus 1/2)。
+Final-review:trim 改为按"轮"为原子单位,不拆散工具交换。
+"""
+from langchain_core.messages import (SystemMessage, HumanMessage, AIMessage,
+                                     ToolMessage)
 
 from app.context.session import SessionStore, trim_to_budget, estimate_tokens
 
@@ -51,3 +54,40 @@ def test_session_append_accumulates():
 
 def test_estimate_tokens():
     assert estimate_tokens([HumanMessage("abcdabcdabcdabcd")]) == 4  # 16 字符 //4
+
+
+def test_trim_never_splits_tool_exchange():
+    # 工具交换是"旧轮",其后还有更新的纯文本轮:预算截断必须整轮丢弃旧交换轮
+    # (len//4 估算:交换轮 Human"查订单1001"=2 + 其余短串=1 → 共 3;
+    #  新轮 Human"换个话题聊聊天气"=2 + "好的呀"=0 → 共 2。budget=3 时
+    #  新轮 2≤3 保留,旧轮 2+3=5>3 整轮丢弃,截断点不落在交换中间)
+    msgs = [SystemMessage("SYS"),
+            HumanMessage("查订单1001"),
+            AIMessage(content="帮您查", tool_calls=[{"name": "query_order",
+                                                    "args": {}, "id": "c1"}]),
+            ToolMessage(content="已发货", tool_call_id="c1"),
+            AIMessage("订单已发货"),
+            HumanMessage("换个话题聊聊天气"),
+            AIMessage("好的呀")]
+    out = trim_to_budget(msgs, budget=3)
+    assert not any(getattr(m, "tool_calls", None)
+                   for m in out)                    # 旧交换轮整轮丢弃
+    assert not any(isinstance(m, ToolMessage) for m in out)  # 无孤儿 ToolMessage
+    assert out[-1].content == "好的呀"               # 最新一轮恒留
+
+
+def test_trim_keeps_whole_tool_exchange_when_it_fits():
+    msgs = [HumanMessage("查订单"),
+            AIMessage(content="帮您查", tool_calls=[{"name": "query_order",
+                                                    "args": {}, "id": "c1"}]),
+            ToolMessage(content="已发货", tool_call_id="c1"),
+            AIMessage("已发货")]
+    out = trim_to_budget(msgs, budget=100)
+    assert len(out) == 4                            # 整轮保留,不截断
+
+
+def test_trim_str_content_still_trims_message_by_message_within_turn():
+    # 同轮多条 str 消息:预算足够时逐条保留语义不变(现有行为回归)
+    msgs = [SystemMessage("SYS"), *_pair(0), *_pair(1)]
+    out = trim_to_budget(msgs, budget=100)
+    assert len(out) == 5  # system + 两轮全保留

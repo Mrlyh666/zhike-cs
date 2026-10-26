@@ -55,7 +55,7 @@ def _normalize_tool_calls(raw_tool_calls: list[dict]) -> list[dict]:
             {
                 "name": tc.get("name", ""),
                 "args": tc.get("args", {}),
-                "id": tc.get("id", ""),
+                "id": tc.get("id") or "",
             }
         )
     return out
