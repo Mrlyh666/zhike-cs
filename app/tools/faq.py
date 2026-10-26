@@ -33,4 +33,5 @@ def query_faq(keyword: str) -> str:
             ]
             return _to_json({"found": True, "faqs": faqs})
     except Exception:
-        return _to_json({"found": False})
+        # DB 故障与"无命中"必须可区分,否则模型会把宕机当成"没有相关 FAQ"
+        return _to_json({"found": False, "error": "faq 查询失败"})
