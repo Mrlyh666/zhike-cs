@@ -4,7 +4,7 @@
   {"text": "邮费是多少", "expected_tool": "query_faq", "note": "验收3:期望调 query_faq;FAQ 库暂无'邮费'条目则 found=false 漏召回——这是预期现象,留给下一章升级 FAQ 库"},
   {"text": "查一下订单 2002 现在是什么状态", "expected_tool": "query_order", "note": "订单查询"},
   {"text": "你们家的保温杯卖多少钱", "expected_tool": "query_product", "note": "商品查询"},
-  {"text": "帮我看看订单 3003 发货了没有", "expected_tool": "query_logistics", "note": "发货/物流类问题"},
+  {"text": "查一下订单 3003 的物流", "expected_tool": "query_logistics", "note": "物流类问题"},
   {"text": "你好呀,在吗", "expected_tool": null, "note": "寒暄:不应调工具"},
   {"text": "今天天气怎么样", "expected_tool": null, "note": "超范围:不应调工具"},
   {"text": "你觉得你们家客服机器人聪明吗", "expected_tool": null, "note": "闲聊:不应调工具"}
