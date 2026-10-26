@@ -104,6 +104,19 @@
 
   .error-bubble { background: #e2b6b6 !important; border-color: #7c2d2d !important; }
 
+  /* 工具轨迹小徽章:游戏按钮风小木牌 */
+  .tool-badges { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 5px; }
+  .tool-badge {
+    display: inline-flex; align-items: center; gap: 3px;
+    font-size: 11px; padding: 2px 8px;
+    color: #fff7e6; text-shadow: 1px 1px 0 rgba(0,0,0,.3);
+    background: linear-gradient(180deg, var(--wood-light), var(--wood-mid));
+    border: 2px solid var(--wood-dark);
+    border-radius: 6px;
+    box-shadow: 0 2px 0 var(--wood-dark);
+  }
+  .tool-badge.running { animation: blink 1s steps(1) infinite; }
+
   /* 输入区:游戏按钮风 */
   form {
     display: flex; gap: 8px;
@@ -163,6 +176,23 @@ const sendBtn = document.getElementById("send");
 
 // 页面生命周期内固定 session,连续多轮共享上下文
 const sessionId = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random()));
+
+// 匿名用户标识:首次访问生成,存 localStorage,后续请求携带(spec 拍板 2)
+const CLIENT_ID_KEY = "mewhelp_client_id";
+let clientId = localStorage.getItem(CLIENT_ID_KEY);
+if (!clientId) {
+  clientId = crypto.randomUUID ? crypto.randomUUID() : "c-" + Date.now() + Math.random();
+  localStorage.setItem(CLIENT_ID_KEY, clientId);
+}
+
+// 工具名 → 徽章中文标签
+const TOOL_LABELS = {
+  query_order: "🔍 查订单",
+  query_product: "📦 查商品",
+  query_logistics: "🚚 查物流",
+  query_faq: "❓ 查FAQ",
+  create_ticket: "🎫 建工单",
+};
 let busy = false;
 
 function addBubble(role, text = "") {
@@ -190,11 +220,11 @@ function typeInto(bubble, fullText, onDone) {
   })();
 }
 
-async function streamChat(message, onDelta) {
+async function streamChat(message, onDelta, onTool) {
   const resp = await fetch("/chat", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ session_id: sessionId, message }),
+    body: JSON.stringify({ session_id: sessionId, client_id: clientId, message }),
   });
   if (!resp.ok || !resp.body) throw new Error("HTTP " + resp.status);
 
@@ -217,7 +247,9 @@ async function streamChat(message, onDelta) {
         if (payload === "[DONE]") return streamError;
         try {
           const obj = JSON.parse(payload);
-          if (obj.error) streamError = obj.error;
+          if (obj.type === "tool") onTool(obj.name);
+          else if (obj.type === "error") streamError = obj.message;  // 新错误帧
+          else if (obj.error) streamError = obj.error;               // 兼容旧帧
           else if (obj.content) onDelta(obj.content);
         } catch (_) { /* 忽略无法解析的行 */ }
       }
@@ -236,31 +268,51 @@ form.addEventListener("submit", async (e) => {
 
   addBubble("user", message);
   const bubble = addBubble("ai", "");
+  // 徽章行 + 独立文本 span:textContent 更新不抹掉徽章
+  const badgeRow = document.createElement("span");
+  badgeRow.className = "tool-badges";
+  badgeRow.style.display = "none";
+  const textSpan = document.createElement("span");
+  bubble.appendChild(badgeRow);
+  bubble.appendChild(textSpan);
   const cursor = document.createElement("span");
   cursor.className = "typing";
   cursor.textContent = "…";
-  bubble.appendChild(cursor);
+  textSpan.appendChild(cursor);
 
   let full = "";
   try {
     const streamError = await streamChat(message, (delta) => {
       full += delta;
-      bubble.textContent = full;
-      bubble.appendChild(cursor);
+      textSpan.textContent = full;
+      textSpan.appendChild(cursor);
       chatEl.scrollTop = chatEl.scrollHeight;
+    }, (toolName) => {
+      // 工具状态帧 → 气泡内追加轨迹小徽章
+      badgeRow.style.display = "flex";
+      const chip = document.createElement("span");
+      chip.className = "tool-badge running";
+      chip.textContent = (TOOL_LABELS[toolName] || "🔧 " + toolName) + "…";
+      badgeRow.appendChild(chip);
+      // 下一个 content 帧到达时视为工具已完成,去掉转圈态
+      chip.dataset.pending = "1";
     });
     cursor.remove();
+    badgeRow.querySelectorAll(".tool-badge").forEach(c => {
+      c.classList.remove("running");
+      c.textContent = c.textContent.replace(/…$/, "");
+    });
     if (streamError) {
       bubble.classList.add("error-bubble");
-      bubble.textContent = "喵呜…出了点问题:" + streamError;
+      textSpan.textContent = "喵呜…出了点问题:" + streamError;
     } else {
       // SSE 分块落定后,按打字机节奏把整段重播一遍,更有"逐字蹦"的感觉
-      typeInto(bubble, full, () => {});
+      typeInto(textSpan, full, () => {});
     }
   } catch (err) {
     cursor.remove();
     bubble.classList.add("error-bubble");
-    bubble.textContent = "喵呜…连接失败:" + err.message;
+    textSpan.textContent = "喵呜…连接失败:" + err.message;
   } finally {
     busy = false;
     sendBtn.disabled = false;
