@@ -3,10 +3,6 @@
 FakeLLM 桩全部 async(Ch01 教训:同步生成器会破);DB 用 sqlite,
 模块顶部先设 DB_URL 再导入 app.db。场景 5 用不可达 sqlite 路径降级。
 """
-import os
-
-os.environ["DB_URL"] = "sqlite://"
-
 import json  # noqa: E402
 from types import SimpleNamespace  # noqa: E402
 
@@ -137,6 +133,17 @@ def test_mixed_text_then_tool_frame(monkeypatch):
     r = cl.post("/chat", json={"session_id": "t3", "message": "查订单1001"})
     text = r.text
     assert text.index("我帮您查一下") < text.index('"type": "tool"')
+
+    # spec §7 拍板:混合文本存 assistant 行的 content 列(与 tool_calls 并存)
+    from app.db.log import ensure_conversation
+    from app.db.models import Message
+    from app.db.session import SessionLocal
+    cid = ensure_conversation("t3", "demo")
+    with SessionLocal() as s:
+        asst = s.query(Message).filter_by(conversation_id=cid, role="assistant")\
+            .order_by(Message.id).all()
+    first_shot = [m for m in asst if m.tool_calls]
+    assert first_shot and first_shot[0].content == "我帮您查一下"
 
 
 # 场景 4:第二枪再带 tool_calls 且 content 空 → 兜底文本帧

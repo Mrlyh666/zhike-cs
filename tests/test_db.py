@@ -1,8 +1,4 @@
 """DB 基建测试:sqlite 下 create_all + SessionLocal 增查四张表。"""
-import os
-
-os.environ["DB_URL"] = "sqlite://"
-
 from sqlalchemy.orm import Session  # noqa: E402
 
 from app.db.models import (  # noqa: E402

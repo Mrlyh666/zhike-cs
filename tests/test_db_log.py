@@ -1,8 +1,4 @@
 """落痕写入器 + 灌数脚本测试。"""
-import os
-
-os.environ["DB_URL"] = "sqlite://"
-
 from app.db.log import (  # noqa: E402
     append_message,
     ensure_conversation,

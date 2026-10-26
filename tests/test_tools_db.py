@@ -1,8 +1,4 @@
 """DB 工具测试:query_faq / make_create_ticket_tool(sqlite 内存库)。"""
-import os
-
-os.environ["DB_URL"] = "sqlite://"
-
 import json  # noqa: E402
 
 from app.db.models import (  # noqa: E402
