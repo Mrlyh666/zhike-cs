@@ -9,6 +9,17 @@ class Settings(BaseSettings):
     max_context_tokens: int = 4096
     db_url: str = "mysql+pymysql://root:root@localhost:3306/mewhelp?charset=utf8mb4"
 
+    # ── ch03 知识库增量 ──────────────────────────────────────
+    milvus_uri: str = "http://localhost:19530"
+    siliconflow_api_key: str = ""
+    embed_model: str = "BAAI/bge-m3"
+    embed_dim: int = 1024
+    kb_top_k: int = 3
+    kb_min_score: float = 0.55
+    kb_dedupe_threshold: float = 0.92
+    kb_chunk_max_chars: int = 500
+    kb_overlap_chars: int = 80
+
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
 
