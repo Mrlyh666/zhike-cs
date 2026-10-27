@@ -154,6 +154,34 @@ def test_4xx_raises_immediately(monkeypatch):
     assert len(calls) == 1
 
 
+def test_429_retry_then_success(monkeypatch):
+    """429(限流)属瞬时失败:首次 429 → 重试一次成功,共请求 2 次。"""
+    calls: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        if len(calls) == 1:
+            return httpx.Response(429, text="rate limited")
+        return httpx.Response(200, json=_ok_payload(1))
+
+    vectors = embed_texts(["x"], client=_client(handler))
+    assert len(calls) == 2
+    assert len(vectors) == 1 and len(vectors[0]) == DIM
+
+
+def test_persistent_429_raises(monkeypatch):
+    """持续 429 → 重试 1 次后(共 2 次)抛错。"""
+    calls: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        return httpx.Response(429, text="rate limited")
+
+    with pytest.raises(RuntimeError, match="429"):
+        embed_texts(["x"], client=_client(handler))
+    assert len(calls) == 2
+
+
 def test_dimension_mismatch_raises(monkeypatch):
     """返回维度 != embed_dim → ValueError,报错不含 key。"""
 

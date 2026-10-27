@@ -2,7 +2,7 @@
 
 - 未配置 SILICONFLOW_API_KEY → 抛 EmbeddingUnavailable("嵌入服务未配置"),调用方转错误路径;
 - 批量调用,返回与输入同序的向量,逐条校验维度 == embed_dim;
-- 4xx 立即抛错(不可重试);5xx / 网络错误重试 1 次后仍失败则抛;
+- 瞬时失败(429 限流 / 5xx / 网络错误)重试 1 次后仍失败则抛;其余 4xx(401/400 等)立即抛错(不可重试);
 - 错误信息只含状态码与响应体摘要,永不包含 API key。
 """
 import httpx
@@ -21,7 +21,7 @@ def embed_texts(texts: list[str], *, client: httpx.Client | None = None) -> list
     """批量嵌入:POST SiliconFlow /v1/embeddings,返回与输入同序的向量列表。
 
     入参非空校验;未配置 key 抛 EmbeddingUnavailable;
-    4xx 立即抛、5xx/网络错误重试 1 次;返回条数或维度不符抛 ValueError。
+    瞬时失败(429/5xx/网络)重试 1 次、其余 4xx 立即抛;返回条数或维度不符抛 ValueError。
     client 可注入(测试用 httpx.MockTransport 桩,不出网)。
     """
     if not texts:
@@ -48,7 +48,7 @@ def embed_query(text: str, *, client: httpx.Client | None = None) -> list[float]
 
 
 def _post_with_retry(http: httpx.Client, headers: dict, payload: dict) -> httpx.Response:
-    """最多 2 次请求:5xx/网络错误重试 1 次,4xx 与成功直接返回或抛出。"""
+    """最多 2 次请求:429/5xx/网络错误重试 1 次,其余 4xx 立即抛出,成功直接返回。"""
     last_error: Exception | None = None
     for _ in range(2):
         try:
@@ -56,7 +56,8 @@ def _post_with_retry(http: httpx.Client, headers: dict, payload: dict) -> httpx.
         except httpx.TransportError as exc:
             last_error = exc
             continue
-        if response.status_code >= 500:
+        # 429(限流)与 5xx 同属瞬时失败,重试 1 次;其余 4xx(401/400 等)不可重试,立即抛
+        if response.status_code >= 500 or response.status_code == 429:
             last_error = RuntimeError(f"嵌入接口 {response.status_code}: {response.text[:200]}")
             continue
         if response.status_code >= 400:
