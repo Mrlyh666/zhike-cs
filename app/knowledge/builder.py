@@ -48,12 +48,23 @@ class MilvusKB:
     def ensure_collection(self, dim: int) -> None:
         client = self._client_or_create()
         if not client.has_collection(self.COLLECTION):
+            # pymilvus>=2.6:add_field 的 datatype 为必传位置参数(旧版 dtype= 关键字已失效);
+            # 度量显式 COSINE,与 spec 的 kb_min_score=0.55 分数语义一致(pymilvus 自动索引默认 IP)
+            from pymilvus import DataType
+
             schema = client.create_schema(auto_id=False)
-            schema.add_field("id", dtype="INT64", is_primary=True)
-            schema.add_field("vector", dtype="FLOAT_VECTOR", dim=dim)
-            schema.add_field("category", dtype="VARCHAR", max_length=255)
-            schema.add_field("content_type", dtype="VARCHAR", max_length=32)
-            client.create_collection(self.COLLECTION, schema=schema)
+            schema.add_field("id", DataType.INT64, is_primary=True)
+            schema.add_field("vector", DataType.FLOAT_VECTOR, dim=dim)
+            schema.add_field("category", DataType.VARCHAR, max_length=255)
+            schema.add_field("content_type", DataType.VARCHAR, max_length=32)
+            index_params = client.prepare_index_params()
+            index_params.add_index(
+                field_name="vector",
+                index_type="HNSW",
+                metric_type="COSINE",
+                params={"M": 16, "efConstruction": 200},
+            )
+            client.create_collection(self.COLLECTION, schema=schema, index_params=index_params)
 
     def upsert(self, ids, vectors, rows) -> None:
         client = self._client_or_create()

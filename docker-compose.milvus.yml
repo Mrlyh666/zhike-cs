@@ -1,0 +1,52 @@
+# Milvus 2.4 单机部署(embedded etcd + MinIO + standalone)
+# 目标机:192.168.1.101(ARM64 Armbian),经 LAN 暴露 19530(数据面)/ 9091(健康检查)。
+# - etcd 用 milvus 内置(embed ETCD_EMBED=true):bitnami etcd 镜像在该板上进程起不来;
+# - minio 用 GHCR 构建:ARM64 板子拉不到 Docker Hub 的 minio(国内镜像源只有 amd64 缓存);
+# - minio 端口不对外发布(仅 compose 内网可达)。
+# 用法:docker compose -f docker-compose.milvus.yml up -d
+services:
+  minio:
+    container_name: milvus-minio
+    # GHCR 上的 minio 构建:目标 ARM64 板子拉不到 Docker Hub 的 minio(国内镜像源只有 amd64 缓存)
+    image: ghcr.io/coollabsio/minio:RELEASE.2025-10-15T17-29-55Z
+    environment:
+      MINIO_ACCESS_KEY: minioadmin
+      MINIO_SECRET_KEY: minioadmin
+    volumes:
+      - ./volumes/minio:/minio_data
+    command: minio server /minio_data --console-address ":9001"
+    healthcheck:
+      # 该镜像无 curl,用 sh 的 /dev/tcp 探活
+      test: ["CMD-SHELL", "sh -c 'exec 3<>/dev/tcp/127.0.0.1/9000' || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    restart: unless-stopped
+
+  standalone:
+    container_name: milvus-standalone
+    image: milvusdb/milvus:v2.4.15
+    command: ["milvus", "run", "standalone"]
+    security_opt:
+      - seccomp:unconfined
+    environment:
+      # embedded etcd:配置键 etcd.use.embed / etcd.data.dir,环境变量按"键路径下划线连接大写"规则
+      ETCD_USE_EMBED: true
+      ETCD_DATA_DIR: /var/lib/milvus/etcdData
+      # 2.4 起 minio 地址拆成 minio.address + minio.port(旧版 MINIO_ADDR 已失效)
+      MINIO_ADDRESS: minio
+      MINIO_PORT: "9000"
+    volumes:
+      - ./volumes/milvus:/var/lib/milvus
+    ports:
+      - "19530:19530"
+      - "9091:9091"
+    depends_on:
+      - minio
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9091/healthz"]
+      interval: 30s
+      start_period: 90s
+      timeout: 20s
+      retries: 3
+    restart: unless-stopped
