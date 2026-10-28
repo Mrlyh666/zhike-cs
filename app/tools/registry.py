@@ -2,7 +2,7 @@
 
 - TOOLS:模块级只读工具注册表(固定顺序)。
 - build_request_tools:按会话补上 create_ticket 写工具。
-- run_tool:统一超时 5s;只读工具(query_*)超时/失败重试 1 次;
+- run_tool:统一超时(默认 5s,query_faq 覆盖 15s);只读工具(query_*)超时/失败重试 1 次;
   create_ticket(写工具)不重试;任何异常折叠为 {"tool_error": ...} 文本,不抛穿。
 """
 import asyncio
@@ -18,6 +18,7 @@ from app.tools.ticket import make_create_ticket_tool
 TOOLS: list[BaseTool] = [query_order, query_product, query_logistics, query_faq]
 
 _TOOL_TIMEOUT_SECONDS = 5
+_TOOL_TIMEOUTS: dict[str, float] = {"query_faq": 15.0}  # 语义检索=embed+Milvus,慢于默认 5s
 _MAX_READ_RETRIES = 1  # 只读工具失败后额外重试次数
 
 
@@ -31,6 +32,11 @@ def _is_read_only(tool: BaseTool) -> bool:
     return tool.name.startswith("query_")
 
 
+def _timeout_for(tool: BaseTool) -> float:
+    """按工具名查超时覆盖表,未覆盖用默认 5s。"""
+    return float(_TOOL_TIMEOUTS.get(tool.name, _TOOL_TIMEOUT_SECONDS))
+
+
 def _error_text(tool_name: str, err: Exception) -> str:
     """统一错误 JSON 文本(不抛穿)。"""
     return json.dumps(
@@ -41,11 +47,10 @@ def _error_text(tool_name: str, err: Exception) -> str:
 async def run_tool(tool: BaseTool, args: dict) -> str:
     """带超时/重试/错误防护地执行单个工具,总是返回字符串。"""
     retries = _MAX_READ_RETRIES if _is_read_only(tool) else 0
+    timeout = _timeout_for(tool)
     for attempt in range(retries + 1):
         try:
-            return await asyncio.wait_for(
-                tool.ainvoke(args), timeout=_TOOL_TIMEOUT_SECONDS
-            )
+            return await asyncio.wait_for(tool.ainvoke(args), timeout=timeout)
         except Exception as exc:  # noqa: BLE001 —— 兜底,含 TimeoutError
             if attempt >= retries:
                 return _error_text(tool.name, exc)
