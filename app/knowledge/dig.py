@@ -1,8 +1,9 @@
 """对话挖知识 CLI:历史对话 → LLM 抽 QA → staging 暂存 → 向量去重 → kept 入 knowledge_chunks。
 
 - extract_qa(session_text, llm):喂 LLM(严格 JSON 数组),解析失败返回 [](单会话失败不中断批);
-- run_dig(sessions, milvus, embed, llm):按 source_ref 是否已有 staging 行跳过未处理会话(拍板 8)
-  → 逐会话抽取写 staging(extracted, batch_no=时间戳)→ 全量 extracted 去重(embed 余弦
+- run_dig(sessions, milvus, embed, llm, batch_size):按 source_ref 是否已有 staging 行跳过未处理会话(拍板 8)
+  → 分批(每批 N=batch_size、按批 batch_no 供追溯,拍板 4;会话超长末尾截断,拍板 9)抽取写 staging(extracted)
+  → 全量 extracted 去重(embed 余弦
   ≥kb_dedupe_threshold vs 库内 faq/qa 类 + 批内;policy/manual 永不作靶子)→ kept 入 knowledge_chunks
   (双写同 builder)→ 返回 {sessions, extracted, kept, discarded};
 - collect_db_sessions / collect_file_sessions:两种会话来源(messages 表 / data/conversations/*.md);
@@ -33,6 +34,16 @@ _DEDUPE_TARGET_TYPES = ("faq", "qa")
 _MINED_CONTENT_TYPE = "qa"  # 挖出的 QA 内容类型(区别于旧 faq 表迁移的 'faq')
 _MINED_CATEGORY = "挖掘问答"  # 挖出 QA 的 category 兜底
 _MAX_PAIRS_PER_SESSION = 5  # 单会话最多 5 对
+_MAX_SESSION_CHARS = 3000  # 拍板 9:超长会话末尾截断;3000 字符远小于 4096 上下文预算(留 prompt/输出开销)
+
+
+def _truncate_session(text: str) -> str:
+    """会话超长按末尾截断保最近对话(拍板 9),按行边界切避免半行残留。"""
+    if len(text) <= _MAX_SESSION_CHARS:
+        return text
+    cut = text[-_MAX_SESSION_CHARS:]
+    nl = cut.find("\n")
+    return cut[nl + 1 :] if nl != -1 else cut
 
 Llm = Callable[[str], str]  # (prompt) -> LLM 文本输出
 
@@ -113,7 +124,7 @@ def run_dig(sessions, milvus, embed, llm: Llm, batch_size: int = 10) -> dict:
     返回 {sessions, extracted, kept, discarded}。embed 异常向上抛(降级契约由调用方处理)。
     """
     s = Settings()
-    batch_no = datetime.now().strftime("%Y%m%d%H%M%S")
+    base_batch_no = datetime.now().strftime("%Y%m%d%H%M%S")
     stats = {"sessions": 0, "extracted": 0, "kept": 0, "discarded": 0}
     db = SessionLocal()
     try:
@@ -129,20 +140,22 @@ def run_dig(sessions, milvus, embed, llm: Llm, batch_size: int = 10) -> dict:
                 new_sessions.append((source_ref, text))
         stats["sessions"] = len(new_sessions)
 
-        # 2. 逐会话抽取 → staging(extracted)
-        for source_ref, text in new_sessions:
-            for pair in extract_qa(text, llm):
-                db.add(
-                    QaExtractionStaging(
-                        batch_no=batch_no,
-                        source_ref=source_ref,
-                        question=pair["question"],
-                        answer=pair["answer"],
-                        status="extracted",
+        # 2. 分批抽取 → staging(extracted):每批一个 batch_no 供追溯(拍板 4),批内 commit 落进度
+        for bi in range(0, len(new_sessions), batch_size):
+            batch_no = f"{base_batch_no}_{bi // batch_size}"
+            for source_ref, text in new_sessions[bi : bi + batch_size]:
+                for pair in extract_qa(_truncate_session(text), llm):
+                    db.add(
+                        QaExtractionStaging(
+                            batch_no=batch_no,
+                            source_ref=source_ref,
+                            question=pair["question"],
+                            answer=pair["answer"],
+                            status="extracted",
+                        )
                     )
-                )
-                stats["extracted"] += 1
-        db.commit()
+                    stats["extracted"] += 1
+            db.commit()
 
         # 3. 全量 extracted 去重(库内 faq/qa + 批内互重;policy/manual 不作靶子)
         extracted = db.execute(

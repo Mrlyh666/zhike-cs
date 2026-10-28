@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from app.core.config import Settings
 
 KEY_WORDS = ("必须", "禁止", "不得", "不可", "视为")
-_PERIODS = ("。", "!", "?", "!", "?")
+_PERIODS = ("。", "！", "？", "!", "?")
 # ATX 标题:1~6 个 # + 空白(\s 同时覆盖全角空格/制表符)+ 标题文本
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
 

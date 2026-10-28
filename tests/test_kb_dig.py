@@ -177,6 +177,37 @@ def test_run_dig_rerun_same_source_ref_skipped():
     assert _count_staging() == 1  # 未新增
 
 
+def test_run_dig_batches_get_distinct_batch_no():
+    """拍板 4:分批跑,每批一个 batch_no 供追溯——3 会话 batch_size=2 → 2 个批次号。"""
+    milvus = FakeMilvus()
+    llm = _llm_return('[{"question":"q","answer":"a"}]')
+    sessions = [(f"s{i}", f"user: x{i}\nassistant: y{i}") for i in range(3)]
+    run_dig(sessions, milvus, _embed, llm, batch_size=2)
+    with SessionLocal() as s:
+        batch_nos = {r.batch_no for r in s.query(QaExtractionStaging).all()}
+    assert len(batch_nos) == 2
+
+
+def test_run_dig_truncates_long_session_keeps_tail():
+    """拍板 9:会话超长按末尾截断保最近对话——头部内容不进 LLM prompt,尾部保留。"""
+    milvus = FakeMilvus()
+    seen: dict = {}
+
+    def llm(prompt):
+        seen["prompt"] = prompt
+        return "[]"
+
+    text = (
+        "user: 最早的问题\nassistant: 最早的答案\n"
+        + "user: 填充\nassistant: 填充\n" * 500
+        + "user: 最近的问题\nassistant: 最近的答案\n"
+    )
+    assert len(text) > 3000
+    run_dig([("s1", text)], milvus, _embed, llm)
+    assert "最近的问题" in seen["prompt"]
+    assert "最早的问题" not in seen["prompt"]
+
+
 def test_collect_file_sessions(tmp_path):
     (tmp_path / "demo_退货.md").write_text(
         "user: 怎么退货?\nassistant: 7 天\n\nuser: 好的\nassistant: 请寄回。\n", encoding="utf-8"
