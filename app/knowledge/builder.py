@@ -1,0 +1,205 @@
+"""知识库双写 builder:MySQL 权威源 + Milvus 向量,按内容身份幂等,中断可重跑。
+
+- build_from_dir:读 docs_dir/*.md → chunk → MySQL pending(幂等)→ embed → Milvus upsert → 回填 done;
+- rebuild_pending:只捞 vectorize_status=pending 补 Milvus + 回填 done(验收 2 的中断重跑入口);
+- migrate_faq:旧 faq 表 → knowledge_chunks(content_type=faq, pending),幂等,随后走同一 rebuild 双写。
+
+幂等身份 = (content_type, section_path, answer),应用层判重。DDL 无唯一键、无 source_id 列,
+且 DDL 为权威源(T1 已在远程 MySQL 按原文建表),故不加列、改由应用层判重实现"按主键幂等、挂了能重跑"。
+降级契约:embed 异常时 MySQL pending 已提交即停,Milvus 不写,错误向上抛(信息含"嵌入服务未配置")。
+"""
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Callable
+
+from sqlalchemy import select
+
+from app.core.config import Settings
+from app.db.models import Faq
+from app.db.session import SessionLocal
+from app.knowledge.chunking import chunk_markdown
+from app.knowledge.models import KnowledgeChunk
+
+Embed = Callable[[str], list[float]]
+
+
+class MilvusKB:
+    """Milvus 向量库(显式主键集合,主键对齐 MySQL id,只当索引)。默认实现连 pymilvus(惰性导入)。
+
+    单测注入内存桩(同签名 ensure_collection / upsert / search),不触网、不装 pymilvus 也不报错。
+    默认实现是外部集成代码,单测不覆盖(桩替代),真实链路在评估/验收阶段实装复核。
+    """
+
+    COLLECTION = "knowledge"
+
+    def __init__(self, uri: str | None = None):
+        self._uri = uri or Settings().milvus_uri
+        self._client = None
+
+    def _client_or_create(self):
+        if self._client is None:
+            # 惰性导入:注入桩路径(单测)不触发,未装 pymilvus 也不影响导入本模块
+            from pymilvus import MilvusClient
+
+            self._client = MilvusClient(uri=self._uri)
+        return self._client
+
+    def ensure_collection(self, dim: int) -> None:
+        client = self._client_or_create()
+        if not client.has_collection(self.COLLECTION):
+            schema = client.create_schema(auto_id=False)
+            schema.add_field("id", dtype="INT64", is_primary=True)
+            schema.add_field("vector", dtype="FLOAT_VECTOR", dim=dim)
+            schema.add_field("category", dtype="VARCHAR", max_length=255)
+            schema.add_field("content_type", dtype="VARCHAR", max_length=32)
+            client.create_collection(self.COLLECTION, schema=schema)
+
+    def upsert(self, ids, vectors, rows) -> None:
+        client = self._client_or_create()
+        client.upsert(
+            self.COLLECTION,
+            data=[
+                {
+                    "id": int(i),
+                    "vector": v,
+                    "category": r.get("category", ""),
+                    "content_type": r.get("content_type", ""),
+                }
+                for i, v, r in zip(ids, vectors, rows)
+            ],
+        )
+
+    def search(self, query_vec, top_k) -> list[dict]:
+        client = self._client_or_create()
+        res = client.search(
+            self.COLLECTION,
+            data=[query_vec],
+            limit=top_k,
+            output_fields=["id", "category", "content_type"],
+        )
+        return [
+            {"id": hit["id"], "score": hit.get("distance"), **hit.get("entity", {})}
+            for hit in res[0]
+        ]
+
+
+def _vector_text(chunk: KnowledgeChunk) -> str:
+    """category + questions + answer 三格拼成向量化文本(元数据只存不进向量,见 spec G3)。"""
+    return f"{chunk.category}\n{chunk.questions}\n{chunk.answer}"
+
+
+def _exists(session, content_type: str, section_path: str | None, answer: str) -> bool:
+    if section_path is None:
+        sp_cond = KnowledgeChunk.section_path.is_(None)
+    else:
+        sp_cond = KnowledgeChunk.section_path == section_path
+    q = select(KnowledgeChunk).where(
+        KnowledgeChunk.content_type == content_type,
+        sp_cond,
+        KnowledgeChunk.answer == answer,
+    )
+    return session.execute(q).first() is not None
+
+
+def _vectorize_pending(db, milvus, embed: Embed) -> int:
+    """把当前所有 pending 行 embed→upsert→回填 done。
+
+    逐行提交:done 行落库后才处理下一行,保证中断后可续、每个 id 至多一次 upsert(rebuild 只捞 pending)。
+    embed 抛异常直接向上,已 done 的行保留、未处理行仍 pending。
+    """
+    count = 0
+    pending = db.execute(
+        select(KnowledgeChunk).where(KnowledgeChunk.vectorize_status == "pending")
+    ).scalars().all()
+    for chunk in pending:
+        vec = embed(_vector_text(chunk))
+        milvus.upsert(
+            [chunk.id],
+            [vec],
+            [{"category": chunk.category, "content_type": chunk.content_type}],
+        )
+        chunk.vector_id = str(chunk.id)
+        chunk.vectorize_status = "done"
+        db.commit()
+        count += 1
+    return count
+
+
+def build_from_dir(docs_dir: Path, milvus, embed: Embed) -> dict:
+    """读 docs_dir/*.md → chunk → MySQL pending(幂等)→ embed → Milvus upsert → 回填 done。
+
+    返回 {inserted, vectorized, skipped}。embed 异常:pending 已提交,向上抛(降级契约)。
+    """
+    docs_dir = Path(docs_dir)
+    stats = {"inserted": 0, "vectorized": 0, "skipped": 0}
+    if not docs_dir.exists():
+        return stats
+    db = SessionLocal()
+    try:
+        for md_file in sorted(docs_dir.glob("*.md")):
+            specs = chunk_markdown(md_file.read_text(encoding="utf-8"), md_file.name)
+            for spec in specs:
+                if _exists(db, spec.content_type, spec.section_path, spec.answer):
+                    stats["skipped"] += 1
+                    continue
+                db.add(
+                    KnowledgeChunk(
+                        category=spec.category,
+                        questions="\n".join(spec.questions),
+                        answer=spec.answer,
+                        section_path=spec.section_path,
+                        content_type=spec.content_type,
+                        is_key_clause=spec.is_key_clause,
+                        vectorize_status="pending",
+                    )
+                )
+                stats["inserted"] += 1
+        db.commit()  # 先持久化 pending:即便随后 embed 中断,漏块也可由 rebuild_pending 补齐
+        milvus.ensure_collection(Settings().embed_dim)
+        stats["vectorized"] = _vectorize_pending(db, milvus, embed)
+    finally:
+        db.close()
+    return stats
+
+
+def rebuild_pending(milvus, embed: Embed) -> dict:
+    """只捞 vectorize_status=pending 补 Milvus + 回填 done(验收 2 的中断重跑入口)。返回 {vectorized}。"""
+    db = SessionLocal()
+    try:
+        milvus.ensure_collection(Settings().embed_dim)
+        vectorized = _vectorize_pending(db, milvus, embed)
+    finally:
+        db.close()
+    return {"vectorized": vectorized}
+
+
+def migrate_faq() -> dict:
+    """旧 faq 表 → knowledge_chunks(content_type=faq, section_path=NULL, pending),按内容身份幂等。
+
+    迁移行随后走 rebuild_pending 同一双写。返回 {migrated, skipped}。
+    """
+    db = SessionLocal()
+    stats = {"migrated": 0, "skipped": 0}
+    try:
+        faqs = db.execute(select(Faq)).scalars().all()
+        for faq in faqs:
+            if _exists(db, "faq", None, faq.answer):
+                stats["skipped"] += 1
+                continue
+            db.add(
+                KnowledgeChunk(
+                    category=faq.category,
+                    questions=faq.question,
+                    answer=faq.answer,
+                    section_path=None,
+                    content_type="faq",
+                    is_key_clause=False,
+                    vectorize_status="pending",
+                )
+            )
+            stats["migrated"] += 1
+        db.commit()
+    finally:
+        db.close()
+    return stats

@@ -1,0 +1,164 @@
+"""builder.py 双写幂等测试:sqlite + 内存 Milvus 桩,不出网、不装 pymilvus。
+
+断言:首跑 pending→upsert→done 全链;中断后 rebuild_pending 补漏且每 id 仅一次 upsert;
+同目录重跑按内容身份幂等跳过;migrate_faq 幂等且 content_type=faq;embed 降级抛错且留 pending。
+幂等身份=(content_type, section_path, answer),应用层判重(DDL 无唯一键、无 source_id 列)。
+"""
+from pathlib import Path  # noqa: E402
+
+import pytest  # noqa: E402
+from sqlalchemy import event  # noqa: E402
+
+from app.db.models import Base, Faq  # noqa: E402
+from app.db.session import SessionLocal, get_engine  # noqa: E402
+from app.knowledge.builder import (  # noqa: E402
+    build_from_dir,
+    migrate_faq,
+    rebuild_pending,
+)
+from app.knowledge.embedding import EmbeddingUnavailable  # noqa: E402
+from app.knowledge.models import KnowledgeChunk  # noqa: E402
+
+
+@event.listens_for(get_engine(), "connect")
+def _fk_pragma_on(dbapi_conn, _record):
+    cursor = dbapi_conn.cursor()
+    cursor.execute("PRAGMA foreign_keys=ON")
+    cursor.close()
+
+
+def setup_function():
+    Base.metadata.drop_all(get_engine())
+    Base.metadata.create_all(get_engine())
+
+
+class FakeMilvus:
+    """内存 Milvus 桩:记录 ensure_collection / upsert 调用,供幂等断言。"""
+
+    def __init__(self):
+        self.ensured_dims: list[int] = []
+        self.upserted_ids: list[int] = []  # 保留重复,便于断言"每 id 仅一次 upsert"
+        self.upsert_count = 0
+
+    def ensure_collection(self, dim):
+        self.ensured_dims.append(dim)
+
+    def upsert(self, ids, vectors, rows):
+        assert len(ids) == len(vectors) == len(rows)
+        self.upserted_ids.extend(ids)
+        self.upsert_count += len(ids)
+
+    def search(self, query_vec, top_k):
+        return []
+
+
+def _fake_embed(text: str) -> list[float]:
+    h = sum(ord(c) for c in text) % 97
+    return [(h + i) / 100.0 for i in range(4)]  # 固定 4 维,随文本变化
+
+
+def _write_kb_docs(docs_dir: Path) -> None:
+    (docs_dir / "faq_商品.md").write_text(
+        "# 运费说明\n**问:** 邮费是多少？\n满 99 元免邮，不满 99 元收 8 元运费。\n",
+        encoding="utf-8",
+    )
+
+
+def test_build_first_run_full_chain(tmp_path):
+    _write_kb_docs(tmp_path)
+    milvus = FakeMilvus()
+    stats = build_from_dir(tmp_path, milvus, _fake_embed)
+    assert stats == {"inserted": 1, "vectorized": 1, "skipped": 0}
+    assert milvus.upsert_count == 1
+    assert len(milvus.ensured_dims) >= 1  # 建集合被调用
+    with SessionLocal() as s:
+        chunk = s.query(KnowledgeChunk).one()
+        assert chunk.vectorize_status == "done"
+        assert chunk.vector_id == str(chunk.id)
+        assert chunk.content_type == "faq"
+        assert chunk.questions == "邮费是多少？"
+        assert chunk.category == "运费说明"
+
+
+def test_interrupt_then_rebuild_completes_and_upserts_once(tmp_path):
+    _write_kb_docs(tmp_path)
+    milvus = FakeMilvus()
+
+    def boom(text):
+        raise EmbeddingUnavailable("嵌入服务未配置")
+
+    with pytest.raises(EmbeddingUnavailable):
+        build_from_dir(tmp_path, milvus, boom)
+    # 中断后:MySQL 有 pending,Milvus 零 upsert
+    assert milvus.upsert_count == 0
+    with SessionLocal() as s:
+        assert s.query(KnowledgeChunk).one().vectorize_status == "pending"
+    # rebuild 补漏:done + 每 id 仅一次 upsert
+    stats = rebuild_pending(milvus, _fake_embed)
+    assert stats["vectorized"] == 1
+    assert milvus.upsert_count == 1
+    with SessionLocal() as s:
+        chunk = s.query(KnowledgeChunk).one()
+        assert chunk.vectorize_status == "done"
+        assert chunk.vector_id == str(chunk.id)
+        assert milvus.upserted_ids.count(chunk.id) == 1
+
+
+def test_build_rerun_skips_existing(tmp_path):
+    _write_kb_docs(tmp_path)
+    build_from_dir(tmp_path, FakeMilvus(), _fake_embed)
+    milvus2 = FakeMilvus()
+    stats = build_from_dir(tmp_path, milvus2, _fake_embed)
+    assert stats == {"inserted": 0, "vectorized": 0, "skipped": 1}
+    assert milvus2.upsert_count == 0
+    with SessionLocal() as s:
+        assert s.query(KnowledgeChunk).count() == 1
+
+
+def test_embed_unavailable_leaves_pending_and_raises(tmp_path):
+    _write_kb_docs(tmp_path)
+    milvus = FakeMilvus()
+
+    def boom(text):
+        raise EmbeddingUnavailable("嵌入服务未配置")
+
+    with pytest.raises(EmbeddingUnavailable, match="嵌入服务未配置"):
+        build_from_dir(tmp_path, milvus, boom)
+    assert milvus.upsert_count == 0
+    with SessionLocal() as s:
+        assert s.query(KnowledgeChunk).one().vectorize_status == "pending"
+
+
+def test_migrate_faq_idempotent_and_content_type(tmp_path):
+    with SessionLocal() as s:
+        s.add_all(
+            [
+                Faq(id=1, question="运费多少?", answer="满 99 免邮。", category="物流"),
+                Faq(id=2, question="怎么退货?", answer="7 天无理由。", category="售后"),
+            ]
+        )
+        s.commit()
+    stats = migrate_faq()
+    assert stats == {"migrated": 2, "skipped": 0}
+    with SessionLocal() as s:
+        faq_rows = s.query(KnowledgeChunk).filter_by(content_type="faq").all()
+        assert len(faq_rows) == 2
+        assert all(r.vectorize_status == "pending" for r in faq_rows)
+    stats2 = migrate_faq()
+    assert stats2 == {"migrated": 0, "skipped": 2}
+    with SessionLocal() as s:
+        assert s.query(KnowledgeChunk).filter_by(content_type="faq").count() == 2
+
+
+def test_migrated_faq_go_through_rebuild(tmp_path):
+    with SessionLocal() as s:
+        s.add(Faq(id=1, question="运费多少?", answer="满 99 免邮。", category="物流"))
+        s.commit()
+    migrate_faq()
+    milvus = FakeMilvus()
+    stats = rebuild_pending(milvus, _fake_embed)
+    assert stats["vectorized"] == 1
+    with SessionLocal() as s:
+        row = s.query(KnowledgeChunk).one()
+        assert row.vectorize_status == "done"
+        assert row.content_type == "faq"
