@@ -1,39 +1,58 @@
 # AGENTS.md · mewhelp 项目指令
 
 ## 项目是什么
-"喵帮忙"电商智能客服的教学/求职项目（Ch01：纯对话内核）。FastAPI + LangChain，三个端点：`GET /`（星露谷风聊天页）、`POST /chat`（SSE 逐 token 流式多轮对话）、`POST /extract`（售后结构化提取）。会话存内存、不持久化；无鉴权。规格见 `docs/ch01-spec.md`，需求见 `docs/ch01-requirements.md`。
+"喵帮忙"电商智能客服的教学/求职项目（Ch01 对话内核 + Ch02 工具调用 Agent + Ch03 知识库向量检索）。FastAPI + LangChain，三个端点：`GET /`（星露谷风聊天页）、`POST /chat`（SSE 逐 token 流式多轮对话 + 工具调用）、`POST /extract`（售后结构化提取）。Ch02：五个工具（query_faq / query_order / query_product / query_logistics / create_ticket）+ 会话/工单落 MySQL。Ch03：query_faq 升级向量语义检索（BGE-M3 + Milvus），知识库 MySQL 权威源 + Milvus 双写，另有对话挖知识 CLI。无鉴权。规格见 `docs/ch0X-spec.md`，需求见 `docs/ch0X-requirements.md`（X=01/02/03）。
 
 ## 常用命令
 ```bash
 # 运行(开发模式)
 uvicorn app.main:app --port 8000 --reload
 
-# 全量测试(不需要真实模型端点,19 个用例全用桩)
+# 全量测试(不需要真实模型端点,111 个用例全用桩,不触真实外部服务)
 pytest
 
-# 评估集验证(需要 .env 配好真实可用端点)
+# 评估集验证(需要 .env 配好真实可用端点;检索段另需 SILICONFLOW_API_KEY + Milvus 在跑,缺则优雅 SKIP)
 python evals/run_eval.py
+
+# 挖知识:历史对话 → LLM 抽 QA → 去重入库(可重跑;--dir 缺省读 messages 表)
+python -m app.knowledge.dig [--dir data/conversations]
+
+# 建知识库(data/knowledge/*.md → 双写)幂等可重跑,走 run_eval 的检索段真实链路,
+# 或脚本内 from app.knowledge.builder import build_from_dir, MilvusKB
 ```
+Milvus 部署：仓库根 `docker-compose.milvus.yml`（standalone + embedded etcd + GHCR minio，面向 ARM64 板；可复现步骤与踩坑见 `dev-notes/ch03.md` 阶段 2）。`.env` 的 `MILVUS_URI` 指向服务主机（本项目实机 192.168.1.101:19530）。
 
 ## 模型接入约定（关键）
 - 后端无关：统一 OpenAI 协议，`base_url` / `model_name` / `api_key` / `max_context_tokens` 全在 `.env`（模板见 `.env.example`），换模型只改 `.env`，**代码不动**。`.env` 不入库，不要把密钥写进任何提交。
-- `get_llm()` 每次调用都现读 `Settings()`，不做模块级缓存——这是评审定下的，避免测试拿到过期配置；改配置相关代码时勿退回缓存写法。
+- `get_llm()` 每次调用都现读 `Settings()`，不做模块级缓存——这是评审定下的，避免测试拿到过期配置；改配置相关代码时勿退回缓存写法。嵌入入口 `app/knowledge/embedding.py` 同约定。
 - 端点可能是阿里云 MaaS 等兼容模式，`MODEL_NAME` 必须与部署上实际存在的模型名一致，否则上游报 `Model not exist`（不是密钥问题）。
 - 流式 chunk：思考模型的推理 chunk `content` 为空，`/chat` 里必须跳过空 chunk 再推送。
+- 嵌入走 SiliconFlow 的 BGE-M3：`SILICONFLOW_API_KEY` / `EMBED_MODEL`(BAAI/bge-m3) / `EMBED_DIM`(1024) 在 `.env`；不可用时抛 `EmbeddingUnavailable`，由调用方降级（见下）。
+
+## 知识库双写与幂等（易忽略）
+- MySQL `knowledge_chunks` 是权威源，Milvus 是向量索引（主键 = MySQL id）。双写顺序固定：MySQL pending 先 commit → embed → Milvus upsert → 回填 done；中断留 pending，`rebuild_pending()` 按 pending 补齐（验收 2 机制，勿改顺序）。
+- 幂等身份是**应用层内容判重** `(content_type, section_path, answer)`——DDL 无唯一键/source_id 列且 DDL 是权威源，勿加列改表（需远程迁移，越界）。
+- 挖掘链 dig：对话 → LLM 抽 QA → `qa_extraction_staging`(extracted) → 向量去重（靶子仅 faq/qa 类，cosine ≥ `kb_dedupe_threshold`）→ kept 入 `knowledge_chunks`(content_type=qa)。`source_ref` 已有 staging 行 = 该会话已处理（重跑只补中断批，不重抽）。
+- 旧 faq 表 / Faq 模型 / seed / 相关测试**全部保留**：检索不可用时 query_faq 降级 LIKE 查旧表，Ch02 契约不变。
+- 三种"查不到"语义不可混：`RetrievalUnavailable`（服务不可用）→ LIKE 降级；真无命中/全低分 → `{"found":false}`；DB 故障 → `{"found":false,"error":...}`。混了会让模型把宕机当成"没有相关 FAQ"。
 
 ## 提取链的防编造边界（易忽略）
 `extract_after_sales()` 有两层护栏：提取前注入引导 SystemMessage 禁止占位值；之后校验 `order_id` 必须是用户原文子串，否则归 `null`。改动 `/extract` 或评估集时保持这两层语义——历史教训：模型曾编造 UUID 或填 `'1'`/`'unknown'` 占位。
 
 ## 架构边界
-- `app/core/llm.py` 是唯一模型入口；`app/api/chat.py` 的 `extract_after_sales()` 同时服务 `/extract` 和 `evals/run_eval.py`（评估必须与线上同路径，勿复制逻辑）。
+- `app/core/llm.py` 是唯一对话模型入口；`app/api/chat.py` 的 `extract_after_sales()` 同时服务 `/extract` 和 `evals/run_eval.py`（评估必须与线上同路径，勿复制逻辑）。
+- `app/knowledge/` 六件套：`chunking`（结构感知切分）/ `builder`（双写 MilvusKB，可注入桩）/ `retriever`（semantic_search）/ `dig`（挖掘 CLI）/ `embedding`（嵌入）/ `models`；`app/tools/faq.py` 的 query_faq 语义优先、LIKE 保底。
+- Milvus 侧用 **pymilvus ≥2.6 API**：`add_field` 的 datatype 是必传位置参数（`DataType` 枚举，旧 `dtype=` 关键字已失效）；索引显式 **HNSW+COSINE**（pymilvus 自动索引默认 IP，勿退回——`kb_min_score=0.55` 是余弦值）。
+- Milvus `get_collection_stats` 的 row_count 有 growing segment 统计滞后，核对数据量以检索实测为准。
 - System Prompt 用 `PromptTemplate` 管理（`app/prompts/system.py`），评估集 `system_prompt_samples.json` 依赖其行为关键词。
-- 测试约定：`pytest.ini` 已设 `asyncio_mode=auto`、`pythonpath=.`；异步桩要用 async 生成器（曾因同步生成器桩返工）。
-- 涉及 FastAPI / LangChain API 写法，实现前先用 Context7 查最新文档（项目需求明确要求）。
+- 测试约定：`pytest.ini` 已设 `asyncio_mode=auto`、`pythonpath=.`；异步桩要用 async 生成器（曾因同步生成器桩返工）。`tests/conftest.py` 在导入期覆盖 `DB_URL=sqlite://` 与 Ch03 外部服务（`SILICONFLOW_API_KEY=""`、`MILVUS_URI=http://127.0.0.1:1`）——**单测永不触真实外部服务**（.env 有真实 key 时会泄漏，2026-10-28 踩坑）；需要"已配置"场景的用例在各自 fixture 里显式覆盖。
+- 涉及 FastAPI / LangChain / pymilvus API 写法，实现前先用 Context7 查最新文档（项目需求明确要求）。
 
 ## 文档分工
-- `dev-notes/ch01.md`：随阶段滚动追记的开发日志（用户原话/产出/纠偏/翻车），不做收尾补记。
-- `.superpowers/sdd/ch01-plan/progress.md`：逐任务实现台账。
-- 工具调用 / Agent / 持久化 / RAG 是后续章节内容，本章明确不做，勿顺手添加。
+- `dev-notes/ch0X.md`：随阶段滚动追记的开发日志（用户原话/产出/纠偏/翻车），不做收尾补记。
+- `.superpowers/sdd/ch0X-plan/progress.md`：逐任务实现台账（本地文件，不入库）。
+- `docs/ch0X-{requirements,spec,plan}.md`：各章需求/规格/计划。
+- Ch04（Agent loop）及后续章节尚未开始，勿顺手添加。
 
 ## 维护规则
 项目结构、构建/测试命令、架构边界、开发约定或本文件记录的其他事实发生变化时，必须在同一次改动中同步更新本文件：用当前事实替换过期表述，不逐次追加变更历史。本文件保留当前规则、命令、架构边界和非显然注意事项；详细事故复盘、性能对比、实验过程和已完成迁移记录放入 `docs/` 等有链接的文档，仅在任务相关时读取。不得为控制篇幅而丢弃用户已有规则或静默截断已有指令；如需迁移或删除已有长文件内容，先提出方案并取得用户明确同意。

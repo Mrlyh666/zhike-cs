@@ -19,6 +19,9 @@ venv/
 # SDD 工作区(过程工件,不入库)
 .superpowers/
 
+# 本地 agent 工作区(SSH 辅助脚本等,不入库)
+.atomcode/
+
 # IDE / OS
 .vscode/
 .idea/
