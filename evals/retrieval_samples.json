@@ -1,0 +1,16 @@
+[
+  {"query": "邮费是多少", "expect_found": true, "expected_keywords": ["99", "8 元"]},
+  {"query": "运费怎么算", "expect_found": true, "expected_keywords": ["99", "运费"]},
+  {"query": "快递费多少钱", "expect_found": true, "expected_keywords": ["99", "8 元"]},
+  {"query": "包邮吗", "expect_found": true, "expected_keywords": ["99", "免运费"]},
+  {"query": "几天能到", "expect_found": true, "expected_keywords": ["3-5 天", "顺丰"]},
+  {"query": "怎么退货", "expect_found": true, "expected_keywords": ["7 天", "退货"]},
+  {"query": "七天无理由退货条件", "expect_found": true, "expected_keywords": ["吊牌", "7 天"]},
+  {"query": "退货谁出运费", "expect_found": true, "expected_keywords": ["买家", "商家"]},
+  {"query": "有质量问题找谁", "expect_found": true, "expected_keywords": ["48 小时", "照片"]},
+  {"query": "商品破损了怎么办", "expect_found": true, "expected_keywords": ["破损", "拍照"]},
+  {"query": "可以开发票吗", "expect_found": true, "expected_keywords": ["电子发票", "税号"]},
+  {"query": "你们有会员卡吗", "expect_found": false},
+  {"query": "支持微信支付吗", "expect_found": false},
+  {"query": "股票能买你们的商品吗", "expect_found": false}
+]

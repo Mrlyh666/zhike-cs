@@ -74,6 +74,53 @@ def run_tool_selection() -> None:
     print(f"\n[tool_selection] 命中率 {hit}/{n}")
 
 
+def run_retrieval() -> None:
+    """检索召回评估:真实链路 build→检索,断言期望要点被 Top-K 命中,统计命中率。
+
+    需 SILICONFLOW_API_KEY + MILVUS 就绪;缺则打印明确提示并返回(不炸)。
+    """
+    from app.core.config import Settings
+    from app.knowledge.builder import MilvusKB, build_from_dir
+    from app.knowledge.embedding import EmbeddingUnavailable, embed_query
+    from app.knowledge.retriever import semantic_search
+
+    s = Settings()
+    if not s.siliconflow_api_key:
+        print("  [SKIP] 未配置 SILICONFLOW_API_KEY:检索评估需真实嵌入服务,配置后重跑。")
+        return
+
+    samples = json.loads((EVAL_DIR / "retrieval_samples.json").read_text(encoding="utf-8"))
+    kb_dir = Path(__file__).resolve().parents[1] / "data" / "knowledge"
+    milvus = MilvusKB()
+
+    # 真实链路建库(幂等,可重跑)
+    try:
+        stats = build_from_dir(kb_dir, milvus, embed_query)
+    except EmbeddingUnavailable as exc:
+        print(f"  [SKIP] 建库失败(嵌入服务不可用): {exc}")
+        return
+    print(f"  [build] inserted={stats['inserted']} vectorized={stats['vectorized']} skipped={stats['skipped']}")
+
+    hit = {"expect_found": 0, "expect_not_found": 0}
+    for sample in samples:
+        results = semantic_search(sample["query"])
+        blob = " ".join(f"{r['question']} {r['answer']} {r['category']}" for r in results)
+        if sample.get("expect_found"):
+            kws = sample.get("expected_keywords", [])
+            ok = bool(results) and (not kws or any(k in blob for k in kws))
+            hit["expect_found"] += ok
+        else:
+            ok = not results
+            hit["expect_not_found"] += ok
+        if not ok:
+            shown = results[0]["answer"][:40] if results else "(无命中)"
+            print(f"  [MISS] query={sample['query']!r} → {shown}")
+
+    n_found = sum(1 for x in samples if x.get("expect_found"))
+    n_not = len(samples) - n_found
+    print(f"\n[retrieval] 应命中 {hit['expect_found']}/{n_found} · 库外拒绝 {hit['expect_not_found']}/{n_not}")
+
+
 if __name__ == "__main__":
     print("== 评估集验证:售后结构化提取 ==")
     run_after_sales()
@@ -81,3 +128,5 @@ if __name__ == "__main__":
     run_system_prompt()
     print("\n== 评估集验证:工具选择命中率 ==")
     run_tool_selection()
+    print("\n== 评估集验证:检索召回(真实链路) ==")
+    run_retrieval()
