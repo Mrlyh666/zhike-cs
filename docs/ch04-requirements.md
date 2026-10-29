@@ -47,6 +47,7 @@ CREATE TABLE faith_cases (
 ```
 
 - 关键语义:① 低置信池本章只靠 useful 自评判入池(useful=false 才入,不单独存该字段),ch09 会 ALTER 加归并字段;② faith_cases 一题一行(uk_eval_id),重复判编造更新快照 + seen_count,「已解决」复发自动退回「未解决」,citations 存当轮 Top-K 证据全集快照。
+- **执行偏离注记(用户拍板 2026-10-29,A)**:`low_confidence_questions.conversation_id` 由 `BIGINT UNSIGNED` 改为 `int`——现有 `conversations.id` 为 `int`,MySQL FK 要求同类型同符号(ERROR 3780);其余 DDL 逐字执行。
 
 ## 功能需求
 

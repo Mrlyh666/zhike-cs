@@ -1,8 +1,21 @@
-"""四张表 SQLAlchemy 2.x 模型(照 ch02-spec §5 逐字采用字段名/枚举值)。"""
+"""Ch04 两张新表模型:低置信度问题池 + 编造个案台账(照用户 DDL 逐列对齐,ch04-requirements 权威)。"""
 from datetime import datetime
 
-from sqlalchemy import JSON, DateTime, Enum, ForeignKey, String, Text, func
+from sqlalchemy import (
+    JSON,
+    BigInteger,
+    DateTime,
+    Enum,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    func,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+# MySQL 上 BIGINT(对齐用户 DDL),sqlite 测试库上用 INTEGER(其主键自增只认 INTEGER PRIMARY KEY)
+_BIGINT = BigInteger().with_variant(Integer, "sqlite")
 
 
 class Base(DeclarativeBase):
@@ -49,3 +62,45 @@ class Ticket(Base):
     ticket_type: Mapped[str] = mapped_column(String(64))
     status: Mapped[str] = mapped_column(Enum("open", "processing", "resolved"), default="open")
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class LowConfidenceQuestion(Base):
+    """低置信度问题池(用户 DDL 权威);本章只 self_check(useful=false)入池,ch09 加归并字段。"""
+
+    __tablename__ = "low_confidence_questions"
+
+    id: Mapped[int] = mapped_column(_BIGINT, primary_key=True, autoincrement=True)
+    # int 对齐现有 conversations.id(FK 同类型同符号;用户拍板 2026-10-29)
+    conversation_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("conversations.id"), nullable=True
+    )
+    raw_question: Mapped[str] = mapped_column(Text)
+    source: Mapped[str] = mapped_column(
+        Enum("retrieval_low_conf", "self_check", "user_feedback")
+    )
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class FaithCase(Base):
+    """编造个案台账(用户 DDL 权威);一题一行(uk_eval_id),复发退回未解决由写入方维护。"""
+
+    __tablename__ = "faith_cases"
+
+    id: Mapped[int] = mapped_column(_BIGINT, primary_key=True, autoincrement=True)
+    eval_id: Mapped[str] = mapped_column(String(16), unique=True)
+    bucket: Mapped[str] = mapped_column(String(24))
+    query: Mapped[str] = mapped_column(String(512))
+    strategy: Mapped[str] = mapped_column(String(24), default="hybrid_rerank")
+    answer: Mapped[str] = mapped_column(Text)
+    reason: Mapped[str] = mapped_column(Text)
+    citations: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    judge_model: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    status: Mapped[str] = mapped_column(
+        Enum("未解决", "已解决", "无需解决"), default="未解决"
+    )
+    seen_count: Mapped[int] = mapped_column(Integer, default=1)
+    first_seen_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    resolution: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
