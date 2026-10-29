@@ -68,3 +68,101 @@ def semantic_search(query: str, top_k: int | None = None, *, milvus=None, embed=
             }
         )
     return results
+
+
+_HYBRID_TOP_N = 50  # dense/BM25 各召回 Top-50(spec 拍板 1)
+
+
+def hybrid_search(
+    query: str,
+    top_k: int | None = None,
+    *,
+    milvus=None,
+    embed=None,
+    rerank_fn=None,
+    filter_expr: str | None = None,
+) -> list[dict]:
+    """混合检索(spec 拍板 1/3):dense + BM25(各 Top-50) → RRFRanker(k=60) → 可选精排。
+
+    - 命中项 [{"chunk_id","id","score","question","answer","category","content_type","section_path"}]
+      (元数据直接取自 Milvus,T2 schema 已存;score 为 rerank 分或 RRF 分);
+    - rerank_fn(query, documents, top_k) 失败 → 降级返回 RRF 原序前 top_k(不抛);
+    - hybrid 调用失败(含 sparse 纯符号拒收) → 降级 dense 单路(不抛);dense 也失败 → RetrievalUnavailable;
+    - embed 异常 → RetrievalUnavailable(调用方降级)。
+    """
+    s = Settings()
+    k = top_k or s.kb_top_k
+    if embed is None:
+        embed = embed_query
+    kb = milvus if milvus is not None else MilvusKB()
+
+    try:
+        query_vec = embed(query)
+    except Exception as exc:
+        logger.warning("hybrid_search 嵌入不可用,降级: %s", exc)
+        raise RetrievalUnavailable(str(exc)) from exc
+
+    from pymilvus import AnnSearchRequest, RRFRanker
+
+    reqs = [
+        AnnSearchRequest(
+            data=[query_vec],
+            anns_field="vector",
+            param={"metric_type": "COSINE"},
+            limit=_HYBRID_TOP_N,
+            expr=filter_expr,
+        ),
+        AnnSearchRequest(
+            data=[query],  # sparse 路:BM25 服务端把原文转稀疏向量
+            anns_field="sparse",
+            param={"metric_type": "BM25"},
+            limit=_HYBRID_TOP_N,
+            expr=filter_expr,
+        ),
+    ]
+    output_fields = ["id", "category", "content_type", "question", "answer", "section_path"]
+    try:
+        res = kb.hybrid_search(reqs, RRFRanker(k=60), _HYBRID_TOP_N, output_fields=output_fields)
+        raw_hits = list(res[0])
+    except Exception as exc:
+        logger.warning("hybrid_search 失败,降级 dense 单路: %s", exc)
+        try:
+            raw_hits = [
+                {"id": h["id"], "distance": h.get("score"), "entity": {}}
+                for h in kb.search(query_vec, _HYBRID_TOP_N)
+            ]
+        except Exception as exc2:
+            logger.warning("hybrid_search dense 兜底也失败: %s", exc2)
+            raise RetrievalUnavailable(str(exc2)) from exc2
+
+    rows: list[dict] = []
+    for h in raw_hits:
+        ent = h.get("entity") or {}
+        cid = h.get("id")
+        if cid is None:
+            continue
+        rows.append(
+            {
+                "chunk_id": cid,
+                "id": cid,
+                "score": float(h.get("distance") or 0.0),
+                "question": ent.get("question") or "",
+                "answer": ent.get("answer") or "",
+                "category": ent.get("category") or "",
+                "content_type": ent.get("content_type") or "",
+                "section_path": ent.get("section_path") or "",
+            }
+        )
+
+    if rerank_fn is not None:
+        try:
+            documents = [f"{r['question']}\n{r['answer']}" for r in rows]
+            ranked = rerank_fn(query, documents, k)
+            rows = [
+                {**rows[item["index"]], "score": float(item["score"])}
+                for item in ranked
+                if 0 <= int(item["index"]) < len(rows)
+            ]
+        except Exception as exc:
+            logger.warning("rerank 失败,降级 RRF 原序: %s", exc)
+    return rows[:k]
