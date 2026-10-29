@@ -23,6 +23,26 @@ from app.knowledge.models import KnowledgeChunk
 
 Embed = Callable[[str], list[float]]
 
+# Milvus VARCHAR 超限会拒收整行 upsert(chunk 永久 pending、重跑同样失败):入库侧统一截断。
+# text 截断会造成 BM25 与 answer 不同步,但仅发生在超长退化场景,截断好于死循环。
+_MILVUS_FIELD_LIMITS = {
+    "category": 255,
+    "content_type": 32,
+    "text": 4096,
+    "question": 1024,
+    "answer": 4096,
+    "section_path": 512,
+}
+
+
+def _clip_milvus_row(row: dict) -> dict:
+    """按 Milvus VARCHAR 限值截断 upsert 行字段(超长来源:dig 挖掘的 QA 不受 chunking 约束)。"""
+    out = dict(row)
+    for field, limit in _MILVUS_FIELD_LIMITS.items():
+        if out.get(field) and len(out[field]) > limit:
+            out[field] = out[field][:limit]
+    return out
+
 
 def _build_schema(dim: int):
     """Ch04 混合检索 schema:id 主键 + dense 向量 + BM25 text/sparse(jieba 中文分词)+ 元数据。
@@ -186,14 +206,16 @@ def _vectorize_pending(db, milvus, embed: Embed) -> int:
             [chunk.id],
             [vec],
             [
-                {
-                    "category": chunk.category,
-                    "content_type": chunk.content_type,
-                    "text": _vector_text(chunk),
-                    "question": chunk.questions or "",
-                    "answer": chunk.answer or "",
-                    "section_path": chunk.section_path,
-                }
+                _clip_milvus_row(
+                    {
+                        "category": chunk.category,
+                        "content_type": chunk.content_type,
+                        "text": _vector_text(chunk),
+                        "question": chunk.questions or "",
+                        "answer": chunk.answer or "",
+                        "section_path": chunk.section_path,
+                    }
+                )
             ],
         )
         chunk.vector_id = str(chunk.id)

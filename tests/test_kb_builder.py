@@ -21,7 +21,6 @@ from app.knowledge.builder import (  # noqa: E402
 )
 from app.knowledge.embedding import EmbeddingUnavailable  # noqa: E402
 from app.knowledge.models import KnowledgeChunk  # noqa: E402
-from pymilvus import FunctionType  # noqa: E402
 
 
 @event.listens_for(get_engine(), "connect")
@@ -255,6 +254,32 @@ def test_build_schema_has_bm25_function_and_metadata():
     analyzer = json.loads(analyzer) if isinstance(analyzer, str) else analyzer
     assert analyzer == {"tokenizer": "jieba"}
     (bm25,) = schema.functions
+    from pymilvus import FunctionType
+
     assert bm25.type == FunctionType.BM25
     assert bm25.input_field_names == ["text"]
     assert bm25.output_field_names == ["sparse"]
+
+
+def test_vectorize_clips_oversized_fields(tmp_path):
+    """超长元数据(如 dig 挖掘的 QA)入库侧截断,防 Milvus 拒收整行导致 chunk 死循环 pending。"""
+    with SessionLocal() as s:
+        s.add(
+            KnowledgeChunk(
+                category="c" * 300,
+                questions="q" * 2000,
+                answer="a" * 5000,
+                section_path="p" * 600,
+                content_type="faq",
+                vectorize_status="pending",
+            )
+        )
+        s.commit()
+    milvus = FakeMilvus()
+    assert rebuild_pending(milvus, _fake_embed) == {"vectorized": 1}
+    row = milvus.upserted_rows[0]
+    assert len(row["answer"]) == 4096
+    assert len(row["question"]) == 1024
+    assert len(row["section_path"]) == 512
+    assert len(row["category"]) == 255
+    assert len(row["text"]) == 4096  # 截断退化场景:BM25 与 answer 不再逐字同步,可接受
