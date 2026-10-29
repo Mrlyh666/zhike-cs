@@ -28,8 +28,23 @@ def test_evalset_fields_and_difficulty():
         assert it["query"].strip()
         assert it["expected_bucket_behavior"].strip()
         assert it["ground_truth_chunk_ids"], f"{it['id']} ground_truth 为空"
+        assert it["id"][0] == it["bucket"][0], f"{it['id']} 桶归属与 id 前缀不符"
     ids = [it["id"] for it in items]
     assert len(ids) == len(set(ids)), "id 重复"
+
+
+def test_evalset_difficulty_gradient_per_bucket():
+    """桶内难度梯度:除 E_multi(全难)外,每桶必须含全部三种难度。"""
+    from collections import defaultdict
+
+    by_bucket: dict[str, set] = defaultdict(set)
+    for it in _load():
+        by_bucket[it["bucket"]].add(it["difficulty"])
+    for bucket, diffs in by_bucket.items():
+        if bucket == "E_multi":
+            assert diffs == {"难"}
+        else:
+            assert diffs == {"易", "中", "难"}, f"{bucket} 缺难度档: {diffs}"
 
 
 def test_evalset_bucket_behavior():
