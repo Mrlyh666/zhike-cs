@@ -48,7 +48,14 @@ def _llm():
 def _safe_name(name: str) -> str:
     """服务端文件名校验:strip;拒绝路径分隔符 / .. / 点开头;无 .md 后缀自动补。"""
     name = (name or "").strip()
-    if not name or "/" in name or "\\" in name or ".." in name or name.startswith("."):
+    if (
+        not name
+        or "/" in name
+        or "\\" in name
+        or ".." in name
+        or name.startswith(".")
+        or "\x00" in name  # NUL 字节会让 write_text 抛 ValueError(500),提前按 400 拒绝
+    ):
         raise HTTPException(status_code=400, detail=f"非法文件名: {name!r}")
     if not name.lower().endswith(".md"):
         name += ".md"
