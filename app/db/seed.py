@@ -2,9 +2,11 @@
 
 必须含"退货政策"条目;故意不含任何"邮费"条目(验收 3 依赖此缺口)。
 """
+from pathlib import Path
+
 from sqlalchemy.orm import Session
 
-from app.db.models import Base, Faq
+from app.db.models import Base, Conversation, Faq, Message
 from app.db.session import SessionLocal, engine
 
 FAQ_ROWS = [
@@ -35,6 +37,45 @@ def seed(session: Session | None = None) -> None:
     finally:
         if own:
             session.close()
+
+
+def seed_conversations(dir: Path | None = None, session: Session | None = None) -> dict:
+    """幂等灌演示对话:把 .md(user:/assistant: 行)灌进 conversations+messages。
+
+    一份文件 = 一个 Conversation(session_id=文件 stem, user="seed", status="open");
+    session_id 已存在则整份跳过;非 user:/assistant: 前缀的行忽略(与 collect_db_sessions
+    忽略 tool 帧一致),空内容行跳过。返回 {seeded, skipped}。
+    """
+    docs_dir = Path(dir) if dir is not None else Path("data/conversations")
+    own = session is None
+    if own:
+        Base.metadata.create_all(engine)
+        session = SessionLocal()
+    stats = {"seeded": 0, "skipped": 0}
+    try:
+        for md_file in sorted(docs_dir.glob("*.md")):
+            session_id = md_file.stem
+            if session.query(Conversation).filter_by(session_id=session_id).first():
+                stats["skipped"] += 1
+                continue
+            conv = Conversation(session_id=session_id, user="seed", status="open")
+            session.add(conv)
+            session.flush()
+            for line in md_file.read_text(encoding="utf-8").splitlines():
+                if line.startswith("user: "):
+                    content = line[len("user: "):].strip()
+                    if content:
+                        session.add(Message(conversation_id=conv.id, role="user", content=content))
+                elif line.startswith("assistant: "):
+                    content = line[len("assistant: "):].strip()
+                    if content:
+                        session.add(Message(conversation_id=conv.id, role="assistant", content=content))
+            stats["seeded"] += 1
+        session.commit()
+    finally:
+        if own:
+            session.close()
+    return stats
 
 
 if __name__ == "__main__":

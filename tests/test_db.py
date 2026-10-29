@@ -8,6 +8,7 @@ from app.db.models import (  # noqa: E402
     Message,
     Ticket,
 )
+from app.db.seed import seed_conversations  # noqa: E402
 from app.db.session import SessionLocal, get_engine  # noqa: E402
 
 
@@ -77,3 +78,28 @@ def test_ticket_no_autoincrement():
         session.commit()
         nos = sorted(t.ticket_no for t in session.query(Ticket).all())
         assert nos[0] > 0 and nos[1] == nos[0] + 1
+
+
+def test_seed_conversations(tmp_path):
+    (tmp_path / "demo_a.md").write_text(
+        "user: 怎么退货\nassistant: 7 天内无理由退货\nuser: 运费呢\nassistant: 满 99 免运费\n",
+        encoding="utf-8",
+    )
+    r = seed_conversations(dir=tmp_path)
+    assert r == {"seeded": 1, "skipped": 0}
+    with SessionLocal() as session:
+        conv = session.query(Conversation).filter_by(session_id="demo_a").one()
+        assert conv.user == "seed" and conv.status == "open"
+        msgs = session.query(Message).filter_by(conversation_id=conv.id).order_by(Message.id).all()
+        assert [(m.role, m.content) for m in msgs] == [
+            ("user", "怎么退货"), ("assistant", "7 天内无理由退货"),
+            ("user", "运费呢"), ("assistant", "满 99 免运费"),
+        ]
+
+
+def test_seed_conversations_idempotent(tmp_path):
+    (tmp_path / "demo_b.md").write_text("user: 你好\nassistant: 您好\n", encoding="utf-8")
+    seed_conversations(dir=tmp_path)
+    assert seed_conversations(dir=tmp_path) == {"seeded": 0, "skipped": 1}
+    with SessionLocal() as session:
+        assert session.query(Message).count() == 2  # 未重复灌入
