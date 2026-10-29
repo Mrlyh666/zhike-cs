@@ -118,11 +118,13 @@ def test_semantic_search_milvus_error_raises():
 def test_query_faq_semantic_hit(monkeypatch):
     import app.tools.faq as faq_mod
 
+    # T6 接线迁移:semantic_search → hybrid_search(patch 点与桩形状随之,断言不变)
     monkeypatch.setattr(
         faq_mod,
-        "semantic_search",
-        lambda q, top_k=None: [
-            {"question": "邮费是多少?", "answer": "满 99 免邮。", "category": "运费", "score": 0.9}
+        "hybrid_search",
+        lambda q, top_k=None, **k: [
+            {"chunk_id": 1, "id": 1, "score": 0.9, "question": "邮费是多少?",
+             "answer": "满 99 免邮。", "category": "运费", "content_type": "faq", "section_path": "运费"}
         ],
     )
     data = json.loads(query_faq.invoke({"keyword": "邮费"}))
@@ -134,7 +136,8 @@ def test_query_faq_semantic_hit(monkeypatch):
 def test_query_faq_semantic_no_hit(monkeypatch):
     import app.tools.faq as faq_mod
 
-    monkeypatch.setattr(faq_mod, "semantic_search", lambda q, top_k=None: [])
+    # T6 接线迁移:semantic_search → hybrid_search
+    monkeypatch.setattr(faq_mod, "hybrid_search", lambda q, top_k=None, **k: [])
     data = json.loads(query_faq.invoke({"keyword": "不存在的问法"}))
     assert data == {"found": False}
 
@@ -142,10 +145,11 @@ def test_query_faq_semantic_no_hit(monkeypatch):
 def test_query_faq_fallback_to_like_when_semantic_down(monkeypatch):
     import app.tools.faq as faq_mod
 
-    def down(q, top_k=None):
+    def down(q, top_k=None, **k):
         raise RetrievalUnavailable("kb 不可用")
 
-    monkeypatch.setattr(faq_mod, "semantic_search", down)
+    # T6 接线迁移:检索从 semantic_search 换为 hybrid_search,patch 点随之(断言语义不变)
+    monkeypatch.setattr(faq_mod, "hybrid_search", down)
     data = json.loads(query_faq.invoke({"keyword": "退货"}))  # seed() 含退货 faq
     assert data["found"] is True
     assert all("退货" in f["question"] for f in data["faqs"])

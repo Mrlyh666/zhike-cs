@@ -11,6 +11,7 @@ from langchain_core.messages import (  # noqa: E402
     AIMessageChunk,
     ToolMessage,
 )
+from app.tools.faq import query_faq  # noqa: E402
 
 
 def _chunk(content=""):
@@ -199,3 +200,73 @@ def test_create_ticket_marks_handled(monkeypatch):
         conv = s.query(Conversation).filter_by(session_id="t6").one()
         assert conv.user == "u6"
         assert conv.status == "handled"
+
+
+# ---------- Ch04 T6: query_faq 升级(改写 → hybrid+rerank → 阈值拒答) ----------
+
+
+def test_query_faq_hybrid_hit_with_score_and_refs(monkeypatch):
+    import app.tools.faq as faq_mod
+
+    seen = {}
+
+    def fake_rewrite(q, **k):
+        seen["rewritten"] = "退货运费谁承担"
+        return seen["rewritten"]
+
+    def fake_hybrid(q, top_k=None, **k):
+        seen["query"] = q
+        return [
+            {"chunk_id": 11, "id": 11, "score": 0.81, "question": "退货运费?", "answer": "商家承担。",
+             "category": "售后", "content_type": "faq", "section_path": "售后>运费"},
+            {"chunk_id": 12, "id": 12, "score": 0.40, "question": "低分块", "answer": "x",
+             "category": "c", "content_type": "faq", "section_path": "s"},
+        ]
+
+    monkeypatch.setattr(faq_mod, "rewrite_query", fake_rewrite)
+    monkeypatch.setattr(faq_mod, "hybrid_search", fake_hybrid)
+    data = json.loads(query_faq.invoke({"keyword": "退货邮费谁出"}))
+    assert seen["query"] == "退货运费谁承担"  # 改写后的 query 进入检索
+    assert data["found"] is True
+    assert len(data["faqs"]) == 1  # 0.40 低于 kb_min_score=0.55 被滤掉
+    f = data["faqs"][0]
+    assert f["chunk_id"] == 11 and f["section_path"] == "售后>运费" and f["score"] == 0.81
+    assert f["question"] == "退货运费?" and f["answer"] == "商家承担。"
+
+
+def test_query_faq_all_below_threshold(monkeypatch):
+    import app.tools.faq as faq_mod
+
+    monkeypatch.setattr(faq_mod, "rewrite_query", lambda q, **k: q)
+    monkeypatch.setattr(
+        faq_mod, "hybrid_search",
+        lambda q, top_k=None, **k: [
+            {"chunk_id": 1, "id": 1, "score": 0.40, "question": "q", "answer": "a",
+             "category": "c", "content_type": "faq", "section_path": "s"}
+        ],
+    )
+    data = json.loads(query_faq.invoke({"keyword": "随便问问"}))
+    assert data == {"found": False}
+
+
+def test_query_faq_rewrite_fail_open_does_not_break_hit(monkeypatch):
+    """改写 fail-open:让 rewrite_query 内部真失败(桩 LLM 抛异常),检索应收到原 query 并照常命中。"""
+    import app.knowledge.query_rewrite as qr
+    import app.tools.faq as faq_mod
+
+    seen = {}
+
+    def boom(prompt):
+        raise RuntimeError("llm down")
+
+    monkeypatch.setattr(qr, "_default_llm", boom)
+    monkeypatch.setattr(
+        faq_mod, "hybrid_search",
+        lambda q, top_k=None, **k: (seen.__setitem__("q", q), [
+            {"chunk_id": 2, "id": 2, "score": 0.9, "question": "q", "answer": "a",
+             "category": "c", "content_type": "faq", "section_path": "s"}
+        ])[1],
+    )
+    data = json.loads(query_faq.invoke({"keyword": "怎么退货"}))
+    assert seen["q"] == "怎么退货"  # 改写失败 → 原 query 兜底进入检索
+    assert data["found"] is True and data["faqs"][0]["chunk_id"] == 2
