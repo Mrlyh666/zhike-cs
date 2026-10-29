@@ -130,6 +130,43 @@
 
   .error-bubble { background-color: #f2d3c4 !important; border-color: #a05b45 !important; }
 
+  /* Ch04 引用角标 + 弹层 */
+  .cite-sup {
+    display: inline-block; min-width: 16px; text-align: center;
+    font-size: 11px; line-height: 1; padding: 2px 4px; margin: 0 1px;
+    color: #fff7e6; text-shadow: 1px 1px 0 rgba(0,0,0,.3);
+    background: linear-gradient(180deg, var(--wood-light), var(--wood-mid));
+    border: 1px solid var(--wood-dark); border-radius: 5px;
+    cursor: pointer; user-select: none;
+    box-shadow: 0 1px 0 var(--wood-dark);
+  }
+  .cite-sup:hover { filter: brightness(1.1); }
+  .cite-pop {
+    position: fixed; z-index: 99; max-width: 420px;
+    font-size: 14px; line-height: 1.6; color: var(--ink);
+    background: var(--cream); border: 3px solid var(--wood-dark);
+    border-radius: 12px; padding: 12px 14px;
+    box-shadow: 0 6px 0 rgba(0,0,0,.25);
+    white-space: pre-wrap;
+  }
+  .cite-pop .cp-path { display: block; font-size: 12px; color: #8a6a3c; margin-bottom: 6px; }
+  .cite-pop .cp-q { display: block; font-weight: bold; margin-bottom: 4px; }
+  .refuse-tag {
+    display: inline-block; margin-top: 6px; font-size: 12px;
+    color: #a05b45; border: 2px dashed #a05b45; border-radius: 8px; padding: 2px 8px;
+  }
+  /* 满意度反馈(纯前端,数据飞轮入口留 ch09) */
+  .fb-row { display: flex; gap: 6px; margin-top: 6px; font-size: 13px; align-items: center; }
+  .fb-btn {
+    font-family: inherit; font-size: 13px; line-height: 1;
+    padding: 3px 8px; cursor: pointer;
+    background: transparent; border: 1px solid #b98d54; border-radius: 6px;
+  }
+  .fb-btn:disabled { cursor: not-allowed; opacity: .45; }
+  .fb-btn.picked { background: #ffe6bd; opacity: 1; }
+  .fb-done { font-size: 12px; color: #8a6a3c; }
+
+
   /* 工具轨迹小徽章:游戏按钮风小木牌 */
   .tool-badges { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 5px; }
   .tool-badge {
@@ -250,7 +287,7 @@ function typeInto(bubble, fullText, onDone) {
   })();
 }
 
-async function streamChat(message, onDelta, onTool) {
+async function streamChat(message, onDelta, onTool, onFrame) {
   const resp = await fetch("/chat", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -278,6 +315,8 @@ async function streamChat(message, onDelta, onTool) {
         try {
           const obj = JSON.parse(payload);
           if (obj.type === "tool") onTool(obj.name);
+          else if (obj.type === "citations") onFrame({ citations: obj.items });
+          else if (obj.type === "refuse") onFrame({ refuse: obj.reason });
           else if (obj.type === "error") streamError = obj.message;  // 新错误帧
           else if (obj.error) streamError = obj.error;               // 兼容旧帧
           else if (obj.content) onDelta(obj.content);
@@ -286,6 +325,52 @@ async function streamChat(message, onDelta, onTool) {
     }
   }
   return streamError;
+}
+
+// Ch04:文本里 [n] → 可点角标(仅当本轮有 citations;esc 覆盖弹层内容防注入)
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, c => (
+    { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]
+  ));
+}
+function renderCitations(textSpan, fullText, items) {
+  if (!items || !items.length) return;
+  textSpan.dataset.cite = JSON.stringify(items);  // 弹层取数源(事件委托读这里)
+  textSpan.innerHTML = esc(fullText).replace(/\[(\d+)\]/g, (_, n) => `<sup class="cite-sup" data-n="${n}">${n}</sup>`);
+}
+function showCitePop(n, items) {
+  const it = (items || []).find(x => String(x.n) === String(n));
+  const pop = document.createElement("div");
+  pop.className = "cite-pop";
+  pop.innerHTML = it
+    ? `<span class="cp-path">📂 ${esc(it.section_path || "(无路径)")} · 来源 #${esc(it.chunk_id)}</span>` +
+      `<span class="cp-q">问:${esc(it.question || "(空)")}</span>答:${esc(it.answer || "(空)")}`
+    : `来源编号 [${esc(n)}] 未在本次引用列表中。`;
+  pop.addEventListener("click", () => pop.remove());
+  document.body.appendChild(pop);
+  const r = pop.getBoundingClientRect();
+  pop.style.left = Math.max(8, (innerWidth - r.width) / 2) + "px";
+  pop.style.top = Math.max(8, innerHeight - r.height - 24) + "px";
+}
+// 满意度反馈:纯前端状态,点击点亮所选、一次性锁定(不发请求,数据飞轮留 ch09)
+function addFeedback(bubble) {
+  const fb = document.createElement("span");
+  fb.className = "fb-row";
+  const up = document.createElement("button");
+  const down = document.createElement("button");
+  up.className = "fb-btn"; up.textContent = "👍";
+  down.className = "fb-btn"; down.textContent = "👎";
+  const done = document.createElement("span");
+  done.className = "fb-done";
+  const pick = (btn, label) => {
+    up.disabled = down.disabled = true;
+    btn.classList.add("picked");
+    done.textContent = "已反馈";
+  };
+  up.addEventListener("click", () => pick(up, "👍"));
+  down.addEventListener("click", () => pick(down, "👎"));
+  fb.append(up, down, done);
+  bubble.appendChild(fb);
 }
 
 form.addEventListener("submit", async (e) => {
@@ -311,6 +396,8 @@ form.addEventListener("submit", async (e) => {
   textSpan.appendChild(cursor);
 
   let full = "";
+  let citeItems = null;
+  let refuseReason = null;
   try {
     const streamError = await streamChat(message, (delta) => {
       full += delta;
@@ -326,6 +413,9 @@ form.addEventListener("submit", async (e) => {
       badgeRow.appendChild(chip);
       // 下一个 content 帧到达时视为工具已完成,去掉转圈态
       chip.dataset.pending = "1";
+    }, (frame) => {
+      if (frame.citations) citeItems = frame.citations;
+      if (frame.refuse) refuseReason = frame.refuse;
     });
     cursor.remove();
     badgeRow.querySelectorAll(".tool-badge").forEach(c => {
@@ -336,8 +426,16 @@ form.addEventListener("submit", async (e) => {
       bubble.classList.add("error-bubble");
       textSpan.textContent = "喵呜…出了点问题:" + streamError;
     } else {
-      // SSE 分块落定后,按打字机节奏把整段重播一遍,更有"逐字蹦"的感觉
-      typeInto(textSpan, full, () => {});
+      // SSE 分块落定后,按打字机节奏把整段重播一遍,更有"逐字蹦"的感觉;
+      // 重播完渲染引用角标(有 citations 帧才渲染,避免无证据轮的 [n] 误可点)
+      typeInto(textSpan, full, () => renderCitations(textSpan, full, citeItems));
+      if (refuseReason) {
+        const tag = document.createElement("span");
+        tag.className = "refuse-tag";
+        tag.textContent = "⚠️ 自评不足,该回答可能不可靠:" + refuseReason;
+        bubble.appendChild(tag);
+      }
+      addFeedback(bubble);
     }
   } catch (err) {
     cursor.remove();
@@ -349,6 +447,15 @@ form.addEventListener("submit", async (e) => {
     input.focus();
   }
 });
+
+// 引用角标点击(事件委托:气泡是动态生成的)
+chatEl.addEventListener("click", (e) => {
+  const sup = e.target.closest(".cite-sup");
+  if (!sup) return;
+  const span = sup.closest("span[data-cite]");
+  showCitePop(sup.dataset.n, span ? JSON.parse(span.dataset.cite) : null);
+});
+
 </script>
 </body>
 </html>
