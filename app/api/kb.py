@@ -16,7 +16,7 @@ from app.db.seed import seed_conversations
 from app.db.session import SessionLocal
 from app.knowledge.builder import MilvusKB, build_from_dir, rebuild_pending
 from app.knowledge.chunking import ChunkSpec, chunk_features, chunk_markdown
-from app.knowledge.dig import collect_file_sessions, run_dig
+from app.knowledge.dig import collect_db_sessions, run_dig
 from app.knowledge.embedding import embed_query
 from app.knowledge.models import KnowledgeChunk, QaExtractionStaging
 from app.knowledge.retriever import RetrievalUnavailable, semantic_search
@@ -301,10 +301,13 @@ def ops_kb_build(body: BuildIn | None = None) -> dict:
 
 @router.post("/ops/kb-mine", status_code=202)
 def ops_kb_mine() -> dict:
-    """③ 对话挖掘:真 run_dig(抽取→staging→去重→kept 双写+向量化)。"""
-    sessions = collect_file_sessions(KB_CONV_DIR)
+    """③ 对话挖掘:从对话库(messages 表)挖 —— 真 run_dig(抽取→staging→去重→kept 双写+向量化)。
+
+    演示素材路径:先 ⑥ seed-conv 把 data/conversations/*.md 灌进对话库,再点本按钮。
+    """
+    sessions = collect_db_sessions()
     if not sessions:
-        raise HTTPException(status_code=400, detail=f"{KB_CONV_DIR} 下无 .md 会话文件")
+        raise HTTPException(status_code=400, detail="对话库为空:先点 ⑥ 灌入演示对话,或先在聊天页聊几轮")
     try:
         jid = submit("kb-mine", run_dig, sessions, _milvus(), _embed(), _llm())
     except JobAlreadyRunning:

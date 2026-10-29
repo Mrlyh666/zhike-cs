@@ -315,6 +315,9 @@ def test_ops_mine_job(client, monkeypatch, kb_dir, tmp_path):
     _patch_kb_env(monkeypatch, fake)
     fake_llm = lambda prompt: '[{"question": "邮费多少?", "answer": "满 99 免邮。"}]'
     monkeypatch.setattr(kb, "_llm", lambda: fake_llm)
+    assert client.post("/api/kb/ops/kb-mine").status_code == 400  # 对话库为空 → 400
+    # pipeline:⑥ 把 demo 对话灌进对话库 → ③ 从库挖(brief 钉的源)
+    assert client.post("/api/kb/ops/seed-conv").json() == {"seeded": 1, "skipped": 0}
     jid = client.post("/api/kb/ops/kb-mine").json()["job_id"]
     st = _wait(client, jid)
     assert st["status"] == "done"
