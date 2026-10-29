@@ -82,15 +82,22 @@ def hybrid_search(
     embed=None,
     rerank_fn=None,
     filter_expr: str | None = None,
+    strategy: str = "hybrid_rerank",
 ) -> list[dict]:
     """混合检索(spec 拍板 1/3):dense + BM25(各 Top-50) → RRFRanker(k=60) → 可选精排。
+
+    strategy(T9 四策略参数化):
+    - "pure_dense":仅 dense 单路;embed 异常 → RetrievalUnavailable;
+    - "pure_bm25":仅 sparse 单路(不调 embed);
+    - "hybrid":双路 RRF,不 rerank;
+    - "hybrid_rerank"(线上默认):双路 RRF + rerank_fn(rerank_fn 未传等价 hybrid)。
 
     - 命中项 [{"chunk_id","id","score","question","answer","category","content_type","section_path"}]
       (元数据直接取自 Milvus,T2 schema 已存;score 为 rerank 分或 RRF 分);
     - rerank_fn(query, documents, top_k) 失败 → 降级返回 RRF 原序前 top_k(不抛),
       且每行带 score_is_rrf=True 标记(RRF 分与 kb_min_score 不同尺度,调用方勿直接撞阈值);
     - hybrid 调用失败(含 sparse 纯符号拒收) → 降级 dense 单路(不抛);dense 也失败 → RetrievalUnavailable;
-    - embed 异常 → RetrievalUnavailable(调用方降级)。
+    - embed 异常(仅 dense 参与) → RetrievalUnavailable(调用方降级)。
     """
     s = Settings()
     k = top_k or s.kb_top_k
@@ -98,35 +105,48 @@ def hybrid_search(
         embed = embed_query
     kb = milvus if milvus is not None else MilvusKB()
 
-    try:
-        query_vec = embed(query)
-    except Exception as exc:
-        logger.warning("hybrid_search 嵌入不可用,降级: %s", exc)
-        raise RetrievalUnavailable(str(exc)) from exc
+    need_dense = strategy in ("pure_dense", "hybrid", "hybrid_rerank")
+    need_sparse = strategy in ("pure_bm25", "hybrid", "hybrid_rerank")
+    query_vec: list[float] | None = None
+    if need_dense:
+        try:
+            query_vec = embed(query)
+        except Exception as exc:
+            logger.warning("hybrid_search 嵌入不可用,降级: %s", exc)
+            raise RetrievalUnavailable(str(exc)) from exc
 
     from pymilvus import AnnSearchRequest, RRFRanker
 
-    reqs = [
-        AnnSearchRequest(
-            data=[query_vec],
-            anns_field="vector",
-            param={"metric_type": "COSINE"},
-            limit=_HYBRID_TOP_N,
-            expr=filter_expr,
-        ),
-        AnnSearchRequest(
-            data=[query],  # sparse 路:BM25 服务端把原文转稀疏向量
-            anns_field="sparse",
-            param={"metric_type": "BM25"},
-            limit=_HYBRID_TOP_N,
-            expr=filter_expr,
-        ),
-    ]
+    reqs: list = []
+    if need_dense:
+        reqs.append(
+            AnnSearchRequest(
+                data=[query_vec],
+                anns_field="vector",
+                param={"metric_type": "COSINE"},
+                limit=_HYBRID_TOP_N,
+                expr=filter_expr,
+            )
+        )
+    if need_sparse:
+        reqs.append(
+            AnnSearchRequest(
+                data=[query],  # sparse 路:BM25 服务端把原文转稀疏向量
+                anns_field="sparse",
+                param={"metric_type": "BM25"},
+                limit=_HYBRID_TOP_N,
+                expr=filter_expr,
+            )
+        )
     output_fields = ["id", "category", "content_type", "question", "answer", "section_path"]
     try:
         res = kb.hybrid_search(reqs, RRFRanker(k=_RRF_K), _HYBRID_TOP_N, output_fields=output_fields)
         raw_hits = list(res[0])
     except Exception as exc:
+        if strategy == "pure_bm25":
+            # 纯 BM25 无 dense 可退:按检索不可用向上(调用方降级)
+            logger.warning("pure_bm25 检索失败: %s", exc)
+            raise RetrievalUnavailable(str(exc)) from exc
         logger.warning("hybrid_search 失败,降级 dense 单路: %s", exc)
         try:
             raw_hits = [
@@ -156,7 +176,7 @@ def hybrid_search(
             }
         )
 
-    if rerank_fn is not None:
+    if strategy == "hybrid_rerank" and rerank_fn is not None:
         try:
             documents = [f"{r['question']}\n{r['answer']}" for r in rows]
             ranked = rerank_fn(query, documents, k)

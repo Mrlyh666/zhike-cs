@@ -238,6 +238,49 @@ def test_hybrid_passes_filter_expr_to_both_requests():
     assert all(r.expr == "category == '运费'" for r in reqs)
 
 
+# ---------- T9: 四策略参数化 ----------
+
+
+def test_strategy_pure_dense_single_dense_request():
+    milvus = FakeMilvusKB(hybrid_hits=[_hy_hit(1, 0.03)])
+    hybrid_search("邮费", milvus=milvus, embed=_fake_embed, strategy="pure_dense")
+    reqs = milvus.hybrid_calls[0]["reqs"]
+    assert len(reqs) == 1 and reqs[0].anns_field == "vector"
+
+
+def test_strategy_pure_bm25_skips_embed():
+    milvus = FakeMilvusKB(hybrid_hits=[_hy_hit(1, 0.03)])
+
+    def boom(text):
+        raise RuntimeError("不应被调用")
+
+    out = hybrid_search("邮费", milvus=milvus, embed=boom, strategy="pure_bm25")
+    assert [r["chunk_id"] for r in out] == [1]  # 纯 BM25 不依赖嵌入
+    assert milvus.hybrid_calls[0]["reqs"][0].anns_field == "sparse"
+
+
+def test_strategy_hybrid_ignores_rerank_fn():
+    milvus = FakeMilvusKB(hybrid_hits=[_hy_hit(1, 0.03), _hy_hit(2, 0.02)])
+
+    def rerank_fn(q, docs, top_n):
+        raise AssertionError("hybrid 策略不应调 rerank")
+
+    out = hybrid_search("邮费", milvus=milvus, embed=_fake_embed, rerank_fn=rerank_fn, strategy="hybrid")
+    assert [r["chunk_id"] for r in out] == [1, 2]  # RRF 原序,score 未被 rerank 覆盖
+
+
+def test_strategy_default_is_hybrid_rerank():
+    milvus = FakeMilvusKB(hybrid_hits=[_hy_hit(1, 0.03), _hy_hit(2, 0.02)])
+    calls = []
+
+    def rerank_fn(q, docs, top_n):
+        calls.append(top_n)
+        return [{"index": 1, "score": 0.9}]
+
+    out = hybrid_search("邮费", milvus=milvus, embed=_fake_embed, rerank_fn=rerank_fn)
+    assert calls and out[0]["chunk_id"] == 2  # 默认策略走 rerank
+
+
 def test_hybrid_embed_failure_raises_unavailable():
     def boom(text):
         raise RuntimeError("嵌入服务未配置")
