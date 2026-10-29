@@ -1,8 +1,10 @@
-# Milvus 2.4 单机部署(embedded etcd + MinIO + standalone)
+# Milvus 2.5 单机部署(embedded etcd + MinIO + standalone),为原生 BM25 全文检索升级(Ch04)
 # 目标机:192.168.1.101(ARM64 Armbian),经 LAN 暴露 19530(数据面)/ 9091(健康检查)。
 # - etcd 用 milvus 内置(embed ETCD_EMBED=true):bitnami etcd 镜像在该板上进程起不来;
 # - minio 用 GHCR 构建:ARM64 板子拉不到 Docker Hub 的 minio(国内镜像源只有 amd64 缓存);
 # - minio 端口不对外发布(仅 compose 内网可达)。
+# - milvus 镜像必须 DaoCloud 源:SWR ddn-k8s 对 2.5.x 只缓存 amd64,--platform arm64 也静默拉成 amd64
+#   (exec format error 循环);docker.m.daocloud.io 出真 arm64。2.4 数据卷已备份为 volumes.bak-2.4。
 # 用法:docker compose -f docker-compose.milvus.yml up -d
 services:
   minio:
@@ -25,7 +27,7 @@ services:
 
   standalone:
     container_name: milvus-standalone
-    image: milvusdb/milvus:v2.4.15
+    image: docker.m.daocloud.io/milvusdb/milvus:v2.5.12
     command: ["milvus", "run", "standalone"]
     security_opt:
       - seccomp:unconfined
