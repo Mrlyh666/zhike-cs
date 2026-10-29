@@ -71,6 +71,7 @@ def semantic_search(query: str, top_k: int | None = None, *, milvus=None, embed=
 
 
 _HYBRID_TOP_N = 50  # dense/BM25 各召回 Top-50(spec 拍板 1)
+_RRF_K = 60  # RRFRanker 融合参数(spec 拍板 1;T9 评估调参改这里)
 
 
 def hybrid_search(
@@ -122,7 +123,7 @@ def hybrid_search(
     ]
     output_fields = ["id", "category", "content_type", "question", "answer", "section_path"]
     try:
-        res = kb.hybrid_search(reqs, RRFRanker(k=60), _HYBRID_TOP_N, output_fields=output_fields)
+        res = kb.hybrid_search(reqs, RRFRanker(k=_RRF_K), _HYBRID_TOP_N, output_fields=output_fields)
         raw_hits = list(res[0])
     except Exception as exc:
         logger.warning("hybrid_search 失败,降级 dense 单路: %s", exc)

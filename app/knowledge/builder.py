@@ -158,6 +158,27 @@ class MilvusKB:
             for hit in res[0]
         ]
 
+    def hybrid_search(self, reqs, ranker, limit, output_fields=None) -> list[list[dict]]:
+        """双路融合检索(Ch04 混合检索):reqs=[AnnSearchRequest,...],ranker=RRFRanker。
+
+        返回 [[{"id","distance","entity"}, ...]](与 search 的 hit 归一形一致,reqs 每路一组)。
+        """
+        client = self._client_or_create()
+        res = client.hybrid_search(
+            self.COLLECTION, reqs, ranker, limit, output_fields=output_fields
+        )
+        return [
+            [
+                {
+                    "id": hit["id"],
+                    "distance": hit.get("distance"),
+                    "entity": hit.get("entity") or {},
+                }
+                for hit in group
+            ]
+            for group in res
+        ]
+
     def row_count(self) -> int:
         """集合当前条数(growing segment 统计可能滞后向下);集合不存在 → 0;连接异常向上抛(调用方降级)。"""
         client = self._client_or_create()

@@ -170,7 +170,7 @@ def test_migrated_faq_go_through_rebuild(tmp_path):
 
 
 class _FakeMilvusClient:
-    """client 级桩:提供 MilvusKB.row_count/drop_collection 用到的三方法并记录调用。
+    """client 级桩:提供 MilvusKB.row_count/drop_collection/hybrid_search 用到的方法并记录调用。
 
     drop_collection 会把 has_collection_flag 翻 False,模拟真实 MilvusClient 行为。
     """
@@ -179,6 +179,7 @@ class _FakeMilvusClient:
         self.has_collection_flag = has_collection
         self._row_count = row_count
         self.drop_calls = 0
+        self.hybrid_calls: list[dict] = []
 
     def has_collection(self, name):
         assert name == MilvusKB.COLLECTION
@@ -192,6 +193,15 @@ class _FakeMilvusClient:
         assert name == MilvusKB.COLLECTION
         self.drop_calls += 1
         self.has_collection_flag = False
+
+    def hybrid_search(self, name, reqs, ranker, limit, output_fields=None):
+        self.hybrid_calls.append(
+            {"name": name, "reqs": reqs, "ranker": ranker, "limit": limit, "output_fields": output_fields}
+        )
+        return [
+            [{"id": 1, "distance": 0.03, "entity": {"question": "q", "answer": "a"}}],
+            [{"id": 2, "distance": 0.02, "entity": None}],
+        ]
 
 
 def test_build_from_dir_vectorize_false(tmp_path):
@@ -283,3 +293,20 @@ def test_vectorize_clips_oversized_fields(tmp_path):
     assert len(row["section_path"]) == 512
     assert len(row["category"]) == 255
     assert len(row["text"]) == 4096  # 截断退化场景:BM25 与 answer 不再逐字同步,可接受
+
+
+def test_milvus_kb_hybrid_search_wrapper_normalizes_hits():
+    """生产包装层:MilvusKB.hybrid_search 必须存在并把 client hit 归一成 {id,distance,entity}。
+
+    (T5 评审 Critical:retriever 调 kb.hybrid_search,包装层缺失会让真实环境静默降级 dense。)
+    """
+    kb = MilvusKB(uri="http://127.0.0.1:1")
+    fake = _FakeMilvusClient()
+    kb._client = fake
+    reqs = [object(), object()]  # 透传,不校验内部形状
+    groups = kb.hybrid_search(reqs, ranker=object(), limit=50, output_fields=["question"])
+    assert groups[0][0] == {"id": 1, "distance": 0.03, "entity": {"question": "q", "answer": "a"}}
+    assert groups[1][0]["entity"] == {}  # entity None → {}(归一化兜底)
+    call = fake.hybrid_calls[0]
+    assert call["name"] == MilvusKB.COLLECTION
+    assert call["limit"] == 50 and call["output_fields"] == ["question"]
