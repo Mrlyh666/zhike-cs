@@ -14,6 +14,8 @@ class Settings(BaseSettings):
     siliconflow_api_key: str = ""
     embed_model: str = "BAAI/bge-m3"
     embed_dim: int = 1024
+    # ── ch04 混合检索增量 ──────────────────────────────────────
+    rerank_model: str = "BAAI/bge-reranker-v2-m3"
     kb_top_k: int = 3
     kb_min_score: float = 0.55
     kb_dedupe_threshold: float = 0.92

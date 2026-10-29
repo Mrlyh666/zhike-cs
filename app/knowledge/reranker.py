@@ -1,0 +1,77 @@
+"""重排客户端:SiliconFlow OpenAI 兼容 /v1/rerank 接口的 bge-reranker-v2-m3(spec 拍板 3)。
+
+- 未配置 SILICONFLOW_API_KEY → 抛 RerankUnavailable("嵌入服务未配置"),调用方按降级契约走 RRF 结果;
+- 瞬时失败(429 限流 / 5xx / 网络错误)重试 1 次后仍失败则抛;其余 4xx(401/400 等)立即抛(不可重试);
+  约定与 embedding.py 一致,错误信息只含状态码与响应体摘要,永不包含 API key;
+- 返回按 relevance_score 降序的 [{"index": 原 documents 下标, "score": float}]。
+"""
+import httpx
+
+from app.core.config import Settings
+
+RERANK_URL = "https://api.siliconflow.cn/v1/rerank"
+_TIMEOUT_SECONDS = 30.0
+
+
+class RerankUnavailable(RuntimeError):
+    """重排服务未配置(API key 缺失),调用方按降级契约跳过精排。"""
+
+
+def rerank(
+    query: str,
+    documents: list[str],
+    top_n: int,
+    *,
+    client: httpx.Client | None = None,
+) -> list[dict]:
+    """精排:POST /v1/rerank,返回按相关度降序的 [{"index", "score"}],index 映射回 documents 下标。
+
+    client 可注入(测试用 httpx.MockTransport 桩,不出网)。
+    """
+    if not documents:
+        return []
+    s = Settings()
+    if not s.siliconflow_api_key:
+        raise RerankUnavailable("嵌入服务未配置")
+
+    payload = {"model": s.rerank_model, "query": query, "documents": documents, "top_n": top_n}
+    headers = {"Authorization": f"Bearer {s.siliconflow_api_key}"}
+    own_client = client is None
+    http = client or httpx.Client(timeout=_TIMEOUT_SECONDS)
+    try:
+        response = _post_with_retry(http, headers, payload)
+    finally:
+        if own_client:
+            http.close()
+    return _parse(response, expected=len(documents))
+
+
+def _post_with_retry(http: httpx.Client, headers: dict, payload: dict) -> httpx.Response:
+    """最多 2 次请求:429/5xx/网络错误重试 1 次,其余 4xx 立即抛出,成功直接返回。"""
+    last_error: Exception | None = None
+    for _ in range(2):
+        try:
+            response = http.post(RERANK_URL, headers=headers, json=payload)
+        except httpx.TransportError as exc:
+            last_error = exc
+            continue
+        # 429(限流)与 5xx 同属瞬时失败,重试 1 次;其余 4xx(401/400 等)不可重试,立即抛
+        if response.status_code >= 500 or response.status_code == 429:
+            last_error = RuntimeError(f"重排接口 {response.status_code}: {response.text[:200]}")
+            continue
+        if response.status_code >= 400:
+            raise RuntimeError(f"重排接口 {response.status_code}: {response.text[:200]}")
+        return response
+    raise RuntimeError(f"重排接口重试后仍失败: {last_error}")
+
+
+def _parse(response: httpx.Response, expected: int) -> list[dict]:
+    """解析 rerank 响应:results 按 relevance_score 降序,index 必须落在 documents 范围内。"""
+    results = response.json().get("results") or []
+    out: list[dict] = []
+    for item in sorted(results, key=lambda x: x.get("relevance_score", 0.0), reverse=True):
+        index = int(item.get("index", -1))
+        if not 0 <= index < expected:
+            raise ValueError(f"重排返回 index {index} 超出 documents 范围")
+        out.append({"index": index, "score": float(item.get("relevance_score", 0.0))})
+    return out
