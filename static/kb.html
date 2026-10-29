@@ -433,7 +433,7 @@ function refreshInventory() {
     document.getElementById("v-pending").textContent = inv.pending;
     document.getElementById("v-done").textContent = inv.done;
     document.getElementById("v-milvus").textContent = inv.milvus_count == null ? "—" : inv.milvus_count;
-  }).catch(() => {});
+  }).catch((err) => toast("库存加载失败:" + err.message, true));
 }
 
 // ---------- ⑥ 最近入库 ----------
@@ -499,17 +499,34 @@ function pollJob(btn, orig, jobId) {
   badge.className = "badge queued";
   badge.textContent = jobId.slice(0, 8) + " 运行中";
   btn.insertAdjacentElement("afterend", badge);
-  const timer = setInterval(async () => {
-    let st = null;
-    try { st = await api("/api/kb/jobs/" + jobId); } catch (_) { return; }
-    refreshInventory(); // 库存数增长即进度
-    if (st.status === "running") return;
+  let failStreak = 0;
+  let ticks = 0;
+  const finish = (msg, isErr) => {
     clearInterval(timer);
     badge.remove();
     btn.disabled = false;
     btn.textContent = orig;
-    if (st.status === "done") { toast(jobId.slice(0, 8) + " 完成"); refreshAll(); }
-    else { toast(jobId.slice(0, 8) + " 失败:" + String(st.error || "").slice(0, 200), true); }
+    if (msg) toast(msg, isErr);
+    if (msg && !isErr) refreshAll();
+  };
+  const timer = setInterval(async () => {
+    ticks += 1;
+    let st;
+    try { st = await api("/api/kb/jobs/" + jobId); failStreak = 0; }
+    catch (_) {
+      if (++failStreak >= 10) finish("作业查询连续失败,停止轮询(服务端可能仍在跑)", true);
+      return;
+    }
+    refreshInventory(); // 库存数增长即进度
+    if (st.status === "running") {
+      if (ticks >= 400) finish("作业 10 分钟未完成,停止轮询(服务端可能仍在跑)", true); // 1.5s × 400
+      return;
+    }
+    finish(
+      st.status === "done" ? jobId.slice(0, 8) + " 完成"
+        : jobId.slice(0, 8) + " 失败:" + String(st.error || "").slice(0, 200),
+      st.status !== "done"
+    );
   }, 1500);
 }
 
