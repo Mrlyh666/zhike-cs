@@ -10,7 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from langchain_core.messages import HumanMessage  # noqa: E402
+from langchain_core.messages import HumanMessage, SystemMessage  # noqa: E402
 
 from app.api.chat import extract_after_sales  # noqa: E402  # 与 /extract 同一条路径
 from app.core.llm import get_llm  # noqa: E402
