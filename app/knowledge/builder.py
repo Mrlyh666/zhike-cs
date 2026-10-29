@@ -24,6 +24,44 @@ from app.knowledge.models import KnowledgeChunk
 Embed = Callable[[str], list[float]]
 
 
+def _build_schema(dim: int):
+    """Ch04 混合检索 schema:id 主键 + dense 向量 + BM25 text/sparse(jieba 中文分词)+ 元数据。
+
+    元数据只存不进向量(Ch03 G3);sparse 由服务端 BM25 function 从 text 自动生成,insert 行不传。
+    独立成纯函数便于单测钉住 schema 契约(真实链路在评估/验收阶段实装复核)。
+    """
+    from pymilvus import DataType, Function, FunctionType
+    from pymilvus import MilvusClient
+
+    s = MilvusClient.create_schema(auto_id=False)
+    s.add_field("id", DataType.INT64, is_primary=True)
+    s.add_field("vector", DataType.FLOAT_VECTOR, dim=dim)
+    # BM25 全文检索:text 挂 BM25 function,中文分词用内置 jieba tokenizer(需求"chinese analyzer"的 2.5 API 名)
+    s.add_field(
+        "text",
+        DataType.VARCHAR,
+        max_length=4096,
+        enable_analyzer=True,
+        analyzer_params={"tokenizer": "jieba"},
+    )
+    s.add_field("sparse", DataType.SPARSE_FLOAT_VECTOR, is_function_output=True)
+    # 元数据(只存不进向量):dense/sparse 两路过滤与 citations 展示共用
+    s.add_field("category", DataType.VARCHAR, max_length=255)
+    s.add_field("content_type", DataType.VARCHAR, max_length=32)
+    s.add_field("question", DataType.VARCHAR, max_length=1024)
+    s.add_field("answer", DataType.VARCHAR, max_length=4096)
+    s.add_field("section_path", DataType.VARCHAR, max_length=512)
+    s.add_function(
+        Function(
+            name="bm25",
+            function_type=FunctionType.BM25,
+            input_field_names=["text"],
+            output_field_names="sparse",
+        )
+    )
+    return s
+
+
 class MilvusKB:
     """Milvus 向量库(显式主键集合,主键对齐 MySQL id,只当索引)。默认实现连 pymilvus(惰性导入)。
 
@@ -49,20 +87,22 @@ class MilvusKB:
         client = self._client_or_create()
         if not client.has_collection(self.COLLECTION):
             # pymilvus>=2.6:add_field 的 datatype 为必传位置参数(旧版 dtype= 关键字已失效);
-            # 度量显式 COSINE,与 spec 的 kb_min_score=0.55 分数语义一致(pymilvus 自动索引默认 IP)
+            # 度量显式 COSINE,与 spec 的 kb_min_score=0.55 分数语义一致(pymilvus 自动索引默认 IP)。
+            # Ch04:schema 含 text/sparse + BM25 function(jieba),sparse 路需 BM25 索引。
             from pymilvus import DataType
 
-            schema = client.create_schema(auto_id=False)
-            schema.add_field("id", DataType.INT64, is_primary=True)
-            schema.add_field("vector", DataType.FLOAT_VECTOR, dim=dim)
-            schema.add_field("category", DataType.VARCHAR, max_length=255)
-            schema.add_field("content_type", DataType.VARCHAR, max_length=32)
+            schema = _build_schema(dim)
             index_params = client.prepare_index_params()
             index_params.add_index(
                 field_name="vector",
                 index_type="HNSW",
                 metric_type="COSINE",
                 params={"M": 16, "efConstruction": 200},
+            )
+            index_params.add_index(
+                field_name="sparse",
+                index_type="SPARSE_INVERTED_INDEX",
+                metric_type="BM25",
             )
             client.create_collection(self.COLLECTION, schema=schema, index_params=index_params)
 
@@ -76,6 +116,10 @@ class MilvusKB:
                     "vector": v,
                     "category": r.get("category", ""),
                     "content_type": r.get("content_type", ""),
+                    "text": r.get("text", ""),
+                    "question": r.get("question", ""),
+                    "answer": r.get("answer", ""),
+                    "section_path": r.get("section_path") or "",
                 }
                 for i, v, r in zip(ids, vectors, rows)
             ],
@@ -141,7 +185,16 @@ def _vectorize_pending(db, milvus, embed: Embed) -> int:
         milvus.upsert(
             [chunk.id],
             [vec],
-            [{"category": chunk.category, "content_type": chunk.content_type}],
+            [
+                {
+                    "category": chunk.category,
+                    "content_type": chunk.content_type,
+                    "text": _vector_text(chunk),
+                    "question": chunk.questions or "",
+                    "answer": chunk.answer or "",
+                    "section_path": chunk.section_path,
+                }
+            ],
         )
         chunk.vector_id = str(chunk.id)
         chunk.vectorize_status = "done"

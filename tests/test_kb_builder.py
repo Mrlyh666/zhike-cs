@@ -4,6 +4,7 @@
 同目录重跑按内容身份幂等跳过;migrate_faq 幂等且 content_type=faq;embed 降级抛错且留 pending。
 幂等身份=(content_type, section_path, answer),应用层判重(DDL 无唯一键、无 source_id 列)。
 """
+import json  # noqa: E402
 from pathlib import Path  # noqa: E402
 
 import pytest  # noqa: E402
@@ -13,12 +14,14 @@ from app.db.models import Base, Faq  # noqa: E402
 from app.db.session import SessionLocal, get_engine  # noqa: E402
 from app.knowledge.builder import (  # noqa: E402
     MilvusKB,
+    _build_schema,
     build_from_dir,
     migrate_faq,
     rebuild_pending,
 )
 from app.knowledge.embedding import EmbeddingUnavailable  # noqa: E402
 from app.knowledge.models import KnowledgeChunk  # noqa: E402
+from pymilvus import FunctionType  # noqa: E402
 
 
 @event.listens_for(get_engine(), "connect")
@@ -40,6 +43,7 @@ class FakeMilvus:
         self.ensured_dims: list[int] = []
         self.upserted_ids: list[int] = []  # 保留重复,便于断言"每 id 仅一次 upsert"
         self.upsert_count = 0
+        self.upserted_rows: list[dict] = []  # T2:记录完整 data 行(text 等字段断言用)
 
     def ensure_collection(self, dim):
         self.ensured_dims.append(dim)
@@ -48,6 +52,7 @@ class FakeMilvus:
         assert len(ids) == len(vectors) == len(rows)
         self.upserted_ids.extend(ids)
         self.upsert_count += len(ids)
+        self.upserted_rows.extend(rows)
 
     def search(self, query_vec, top_k):
         return []
@@ -216,3 +221,40 @@ def test_milvus_row_count_value_and_drop_idempotent():
     assert fake.drop_calls == 1
     kb.drop_collection()  # 集合已不存在 → 静默,不抛
     assert fake.drop_calls == 1
+
+
+# ---------- Ch04 T2:schema 带 BM25 function + upsert 行带 text ----------
+
+
+def test_upsert_rows_carry_text(tmp_path):
+    """向量化时 upsert 的 data 行必须带 text(=三格拼接),且不含 sparse(服务端 BM25 生成)。"""
+    _write_kb_docs(tmp_path)
+    milvus = FakeMilvus()
+    build_from_dir(tmp_path, milvus, _fake_embed)
+    row = milvus.upserted_rows[0]
+    # faq 块的 answer 含 **问:** 原文行(Ch03 切分行为,text 随之)
+    assert row["text"] == (
+        "运费说明\n邮费是多少？\n**问:** 邮费是多少？\n满 99 元免邮，不满 99 元收 8 元运费。"
+    )
+    assert "sparse" not in row  # sparse 由服务端 BM25 function 自动生成
+    assert row["question"] == "邮费是多少？"
+    assert row["answer"].startswith("**问:** 邮费是多少？")
+    assert row["section_path"]
+
+
+def test_build_schema_has_bm25_function_and_metadata():
+    """真实 schema 构造:含 text/sparse 字段、BM25 function(jieba)、元数据字段与 dense 索引。"""
+    schema = _build_schema(dim=4)
+    field_names = {f.name for f in schema.fields}
+    assert {
+        "id", "vector", "text", "sparse", "category", "content_type",
+        "question", "answer", "section_path",
+    } <= field_names
+    text_field = next(f for f in schema.fields if f.name == "text")
+    analyzer = text_field.params["analyzer_params"]
+    analyzer = json.loads(analyzer) if isinstance(analyzer, str) else analyzer
+    assert analyzer == {"tokenizer": "jieba"}
+    (bm25,) = schema.functions
+    assert bm25.type == FunctionType.BM25
+    assert bm25.input_field_names == ["text"]
+    assert bm25.output_field_names == ["sparse"]
