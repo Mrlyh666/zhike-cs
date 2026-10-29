@@ -8,7 +8,7 @@ from app.db.models import (  # noqa: E402
 )
 from app.db.seed import seed  # noqa: E402
 from app.db.session import SessionLocal, get_engine  # noqa: E402
-from app.tools.faq import query_faq  # noqa: E402
+from app.tools.faq import like_faq_rows, query_faq  # noqa: E402
 from app.tools.ticket import make_create_ticket_tool  # noqa: E402
 
 
@@ -30,6 +30,13 @@ def test_query_faq_miss():
     raw = query_faq.invoke({"keyword": "邮费"})
     data = json.loads(raw)
     assert data == {"found": False}
+
+
+def test_like_faq_rows():
+    rows = like_faq_rows("退")
+    assert len(rows) == 2  # seed 的 4 条里 question 含"退"的两条
+    assert all(set(r) == {"question", "answer", "category"} for r in rows)
+    assert like_faq_rows("不存在的词") == []
 
 
 def test_create_ticket_inserts_and_marks_handled():

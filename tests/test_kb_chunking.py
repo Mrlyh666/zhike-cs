@@ -6,7 +6,7 @@ import pathlib
 
 import pytest
 
-from app.knowledge.chunking import ChunkSpec, chunk_markdown
+from app.knowledge.chunking import ChunkSpec, chunk_features, chunk_markdown
 
 FIXTURES = pathlib.Path(__file__).parent / "fixtures"
 
@@ -113,3 +113,25 @@ def test_category_fallback_root_doc_name():
     """无上级标题时 category 兜底为文档名。"""
     chunks = chunk_markdown("# 退货政策\n\n顶层一句话。", "policy_r.md")
     assert all(c.category == "退货政策" for c in chunks)
+
+
+def test_chunk_features_heading_split():
+    specs = chunk_markdown("# 甲\n段落一\n\n## 乙1\n段落二\n", "x.md")
+    assert "标题切节" in chunk_features(specs, "x.md")
+
+
+def test_chunk_features_ordinal_strip():
+    specs = chunk_markdown("# 第1节 退货规则\n正文若干句子。再来一句。\n", "x.md")
+    assert "序号剥离" in chunk_features(specs, "x.md")
+
+
+def test_chunk_features_table_header_copy():
+    rows = "\n".join(f"| 第{i}行 | 一些数据内容 |" for i in range(40))
+    specs = chunk_markdown(f"# 表格\n\n| 列一 | 列二 |\n| --- | --- |\n{rows}\n", "x.md")
+    assert "表格表头复制" in chunk_features(specs, "x.md")
+
+
+def test_chunk_features_sentence_overlap():
+    long_para = "这是一句用来凑字数的话。" * 20
+    specs = chunk_markdown("## 节\n" + long_para + "\n\n" + "另一段内容开始。" * 15 + "\n", "x.md")
+    assert "句界重叠" in chunk_features(specs, "x.md")

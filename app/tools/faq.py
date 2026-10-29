@@ -18,24 +18,23 @@ def _to_json(data: dict[str, Any]) -> str:
     return json.dumps(data, ensure_ascii=False)
 
 
+def like_faq_rows(keyword: str, limit: int = 3) -> list[dict]:
+    """LIKE 查旧 faq 表,行级结果(不 JSON 化):/kb ⑤ A/B 与 _like_fallback 共用这一条查询路径。"""
+    with SessionLocal() as session:  # type: Session
+        like = f"%{keyword}%"
+        return [
+            {"question": f.question, "answer": f.answer, "category": f.category}
+            for f in session.query(Faq).filter(Faq.question.like(like)).limit(limit).all()
+        ]
+
+
 def _like_fallback(keyword: str) -> str:
     """降级:Ch02 的 LIKE 查旧 faq 表(语义 KB 未就绪或检索不可用时保底,契约不变)。"""
     try:
-        with SessionLocal() as session:  # type: Session
-            like = f"%{keyword}%"
-            hits = (
-                session.query(Faq)
-                .filter(Faq.question.like(like))
-                .limit(3)
-                .all()
-            )
-            if not hits:
-                return _to_json({"found": False})
-            faqs = [
-                {"question": f.question, "answer": f.answer, "category": f.category}
-                for f in hits
-            ]
-            return _to_json({"found": True, "faqs": faqs})
+        faqs = like_faq_rows(keyword)
+        if not faqs:
+            return _to_json({"found": False})
+        return _to_json({"found": True, "faqs": faqs})
     except Exception:
         # DB 故障与"无命中"必须可区分,否则模型会把宕机当成"没有相关 FAQ"
         return _to_json({"found": False, "error": "faq 查询失败"})

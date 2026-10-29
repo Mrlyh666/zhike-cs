@@ -232,3 +232,35 @@ def chunk_markdown(md_text: str, doc_name: str) -> list[ChunkSpec]:
                 )
             )
     return chunks
+
+
+def chunk_features(specs: list[ChunkSpec], doc_name: str) -> list[str]:
+    """从切分输出启发式推导命中了哪些切块特性(/kb ② 展示用,允许偶尔不准)。
+
+    固定 4 个特性名:标题切节 / 表格表头复制 / 句界重叠 / 序号剥离。
+    """
+    if not specs:
+        return []
+    root_stem = doc_name.rsplit(".", 1)[0]
+    feats: set[str] = set()
+    # 标题切节:任一块的 section_path 不是文档名兜底(即被标题切过)
+    if any(sp.section_path != root_stem for sp in specs):
+        feats.add("标题切节")
+    for prev, cur in zip(specs, specs[1:]):
+        if prev.section_path != cur.section_path:
+            continue
+        # 表格表头复制:同节相邻两块首行相同且以 | 开头
+        pa, ca = prev.answer.splitlines(), cur.answer.splitlines()
+        if pa and ca and pa[0].startswith("|") and ca[0] == pa[0]:
+            feats.add("表格表头复制")
+            continue
+        # 句界重叠:后块开头(10–80 字前缀)出现在前块正文(重叠前缀裁到句界后拼到块首)
+        if len(cur.answer) >= 10 and any(cur.answer[:L] in prev.answer for L in (10, 20, 40, 80)):
+            feats.add("句界重叠")
+    # 序号剥离:节标题的"第X节/章/条"前缀被剥掉(questions 不含原标题)
+    for sp in specs:
+        raw_title = sp.section_path.rsplit(">", 1)[-1]
+        if _ORDINAL_RE.match(raw_title) and raw_title not in sp.questions:
+            feats.add("序号剥离")
+            break
+    return sorted(feats)
