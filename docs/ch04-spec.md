@@ -12,7 +12,7 @@
 5. **评估集 ~48 题**:四桶 `A_policy` / `B_model` / `C_colloquial` / `E_multi` 各 ~12,桶内嵌难度梯度(易:近义改写;中:口语化/换说法;难:多约束/跨块);B_model 桶需要新增带具体型号的知识文档(现有知识库无型号,一并造);Ch03 的 14 例样本保留不删。
 6. **Faithfulness 裁判 = 主模型自判**(逐句引用核对式 prompt,缓解自偏);`faith_cases.judge_model` 记实际裁判模型。
 7. **低置信入池口径(DDL 权威)**:本章只 `self_check` 入口入池(生成自评 useful=false);检索不到/证据置信度低 → 只显式拒答**不入池**;`user_feedback` 入口本章不实现(满意度反馈纯前端采集,ch09 数据飞轮再接)。
-8. **引用编号机制**:组装 prompt 时证据块带 `[1]..[n]` 序号,System Prompt 要求回答在关键句尾标注 `[n]`;`/chat` SSE 增加引用元数据帧(`citations`),前端凭 `n → {section_path, chunk_id, source_id}` 映射展示来源原文;`faith_cases.citations` 快照同构。
+8. **引用编号机制**:组装 prompt 时证据块带 `[1]..[n]` 序号,System Prompt 要求回答在关键句尾标注 `[n]`;`/chat` SSE 增加引用元数据帧(`citations`),前端凭 `n → {section_path, chunk_id}` 映射展示来源原文(字段以用户 DDL 的 citations 注释为权威:无 source_id);`faith_cases.citations` 快照同构。
 9. **首尾组装**:rerank Top-10 按相关性重排为"1,3,5,…,6,4,2"交错进 prompt(最优在首尾,缓解 lost-in-the-middle)。
 10. **query_faq 契约不变**(Ch02 评估集 + 其余 4 工具不动),内部从 dense 单路升级为 hybrid 管线;四策略对比只在 eval 脚本参数化跑,不改线上路径。
 
@@ -57,7 +57,7 @@ query → query_rewrite(LLM 归一+同义词) → hybrid_search:
 - `/chat` 契约保持 SSE 兼容:新增帧类型,旧前端不识别也能正常显示文本帧。
 
 ### builder check 处置(controller 裁定,2026-10-29)
-- **citations 快照口径**:K = rerank 后喂给模型的证据全集(Top-10);字段 `{n, chunk_id, section_path, source_id, question, answer}`,`chunk_id` = MySQL knowledge_chunks 主键,`source_id` = ChunkSpec.source_id(文档来源标识,已有字段,不加列)。
+- **citations 快照口径**:K = rerank 后喂给模型的证据全集(Top-10);字段 `{n, chunk_id, section_path, question, answer}`(以用户 DDL citations 注释为权威,无 source_id),`chunk_id` = MySQL knowledge_chunks 主键。
 - **collection 重建后的重灌路径**:走现成 `kb-reset`(清 MySQL chunks+staging)→ `kb-build`(重建新 schema 并向量化),零新代码。
 - **四策略阈值口径**:检索段只评召回指标(Recall@K/MRR),不做拒答判定;生成段四策略全量生成(不拒答)以评 Faithfulness;拒答阈值 0.55 只作用于线上 hybrid_rerank 路径(rerank 后相关分)。
 

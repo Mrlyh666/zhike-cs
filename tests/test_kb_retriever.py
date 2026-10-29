@@ -158,7 +158,8 @@ def test_query_faq_fallback_to_like_when_semantic_down(monkeypatch):
 def test_registry_timeout_override_for_query_faq():
     from app.tools.registry import _timeout_for
 
-    assert _timeout_for(query_faq) == 15.0
+    # Ch04:query_faq 管线含 LLM 改写(实测 ~36s),超时 15→45s
+    assert _timeout_for(query_faq) == 45.0
     assert _timeout_for(query_order) == 5.0
 
 

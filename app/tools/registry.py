@@ -18,7 +18,8 @@ from app.tools.ticket import make_create_ticket_tool
 TOOLS: list[BaseTool] = [query_order, query_product, query_logistics, query_faq]
 
 _TOOL_TIMEOUT_SECONDS = 5
-_TOOL_TIMEOUTS: dict[str, float] = {"query_faq": 15.0}  # 语义检索=embed+Milvus,慢于默认 5s
+# Ch04:query_faq 管线含 LLM 改写(思考模型可达 30s+)+embed+Milvus+rerank,15s 已不够(实测 ~36s)
+_TOOL_TIMEOUTS: dict[str, float] = {"query_faq": 45.0}
 _MAX_READ_RETRIES = 1  # 只读工具失败后额外重试次数
 
 
@@ -38,9 +39,10 @@ def _timeout_for(tool: BaseTool) -> float:
 
 
 def _error_text(tool_name: str, err: Exception) -> str:
-    """统一错误 JSON 文本(不抛穿)。"""
+    """统一错误 JSON 文本(不抛穿);TimeoutError 的 str 为空,给明文。"""
+    msg = str(err) or ("执行超时" if isinstance(err, TimeoutError) else "执行失败")
     return json.dumps(
-        {"tool_error": f"{tool_name} 执行失败: {err}"}, ensure_ascii=False
+        {"tool_error": f"{tool_name} {msg}"}, ensure_ascii=False
     )
 
 
