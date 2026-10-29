@@ -61,9 +61,13 @@ def test_fifo_eviction_keeps_recent_50():
             done.append(i)
         return i
 
-    [submit(f"e{i}", worker, i) for i in range(55)]
+    for i in range(55):
+        submit(f"e{i}", worker, i)
     deadline = time.time() + 5.0
     while time.time() < deadline and len(done) < 55:
         time.sleep(0.05)
     assert len(done) == 55  # 55 个 worker 全部执行完
+    # fn 返回 ≠ 注册表回写完成(µs 级窗口):等 count 稳定;提交结束后 count 单调不增,保证终止
+    while time.time() < deadline and count() > 50:
+        time.sleep(0.05)
     assert count() <= 50  # 淘汰已生效:注册表不超 50

@@ -11,7 +11,7 @@ import threading
 import time
 import uuid
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 
 MAX_FINISHED = 50
 
@@ -24,7 +24,7 @@ class JobAlreadyRunning(Exception):
 class JobState:
     job_id: str
     op: str
-    status: str  # running | done | failed
+    status: Literal["running", "done", "failed"]
     result: Any = None
     error: str | None = None
     started_at: float = field(default_factory=time.time)
