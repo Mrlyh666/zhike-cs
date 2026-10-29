@@ -5,8 +5,8 @@
     "difficulty": "易",
     "query": "邮费是多少?",
     "ground_truth_chunk_ids": [
-      125,
-      126
+      149,
+      150
     ],
     "expected_bucket_behavior": "给出满99免邮与8元运费标准"
   },
@@ -16,8 +16,8 @@
     "difficulty": "易",
     "query": "支持七天无理由退货吗?",
     "ground_truth_chunk_ids": [
-      127,
-      128
+      151,
+      152
     ],
     "expected_bucket_behavior": "确认7天无理由条件"
   },
@@ -27,7 +27,7 @@
     "difficulty": "易",
     "query": "退款多久能到账?",
     "ground_truth_chunk_ids": [
-      138
+      162
     ],
     "expected_bucket_behavior": "只说明退款流程,不承诺具体到账时间"
   },
@@ -37,7 +37,7 @@
     "difficulty": "易",
     "query": "可以开发票吗?",
     "ground_truth_chunk_ids": [
-      129
+      153
     ],
     "expected_bucket_behavior": "电子发票+备注抬头税号流程"
   },
@@ -47,7 +47,7 @@
     "difficulty": "易",
     "query": "取件码在哪里看?",
     "ground_truth_chunk_ids": [
-      133
+      157
     ],
     "expected_bucket_behavior": "指出订单详情查看路径"
   },
@@ -57,8 +57,8 @@
     "difficulty": "中",
     "query": "有质量问题怎么处理?",
     "ground_truth_chunk_ids": [
-      127,
-      128
+      151,
+      152
     ],
     "expected_bucket_behavior": "48小时内联系+禁止自行寄回"
   },
@@ -68,7 +68,7 @@
     "difficulty": "中",
     "query": "退货的运费谁来出?",
     "ground_truth_chunk_ids": [
-      137
+      161
     ],
     "expected_bucket_behavior": "按退货原因区分运费承担方"
   },
@@ -78,7 +78,7 @@
     "difficulty": "中",
     "query": "什么情况下不能退货?",
     "ground_truth_chunk_ids": [
-      136
+      160
     ],
     "expected_bucket_behavior": "列出不可退货情形"
   },
@@ -88,7 +88,7 @@
     "difficulty": "中",
     "query": "多久能发货?",
     "ground_truth_chunk_ids": [
-      132
+      156
     ],
     "expected_bucket_behavior": "16点前后发货时效口径"
   },
@@ -98,9 +98,9 @@
     "difficulty": "难",
     "query": "吊牌剪了还能七天无理由退吗?",
     "ground_truth_chunk_ids": [
-      127,
-      128,
-      136
+      151,
+      152,
+      160
     ],
     "expected_bucket_behavior": "结合两块证据回答完好/吊牌条件"
   },
@@ -110,8 +110,8 @@
     "difficulty": "难",
     "query": "退款是原路退回吗,有没有手续费?",
     "ground_truth_chunk_ids": [
-      138,
-      136
+      162,
+      160
     ],
     "expected_bucket_behavior": "证据不足部分明确说不知道并转人工"
   },
@@ -121,7 +121,7 @@
     "difficulty": "难",
     "query": "发票抬头填错了能重开吗?",
     "ground_truth_chunk_ids": [
-      129
+      153
     ],
     "expected_bucket_behavior": "证据无重开条款,不编造,建议转人工"
   },
@@ -131,9 +131,9 @@
     "difficulty": "易",
     "query": "ST-500 的容量是多少?",
     "ground_truth_chunk_ids": [
-      115,
-      116,
-      117
+      139,
+      140,
+      141
     ],
     "expected_bucket_behavior": "500ml/316内胆"
   },
@@ -143,9 +143,9 @@
     "difficulty": "易",
     "query": "ST-800 能保温多久?",
     "ground_truth_chunk_ids": [
-      118,
-      119,
-      120
+      142,
+      143,
+      144
     ],
     "expected_bucket_behavior": "16小时保温24小时保冷"
   },
@@ -155,9 +155,9 @@
     "difficulty": "易",
     "query": "ST-500 多少钱?",
     "ground_truth_chunk_ids": [
-      115,
-      116,
-      117
+      139,
+      140,
+      141
     ],
     "expected_bucket_behavior": "129元,大促99,以页面为准"
   },
@@ -167,9 +167,9 @@
     "difficulty": "易",
     "query": "ST-800 和 ST-500 有什么区别?",
     "ground_truth_chunk_ids": [
-      118,
-      119,
-      120
+      142,
+      143,
+      144
     ],
     "expected_bucket_behavior": "容量/提绳/杯口/定价对比"
   },
@@ -179,8 +179,8 @@
     "difficulty": "易",
     "query": "TC-300 的茶隔怎么清洗?",
     "ground_truth_chunk_ids": [
-      121,
-      122
+      145,
+      146
     ],
     "expected_bucket_behavior": "软毛刷清洗,禁钢丝球"
   },
@@ -190,9 +190,9 @@
     "difficulty": "中",
     "query": "ST-800 可以放车载杯架吗?",
     "ground_truth_chunk_ids": [
-      118,
-      119,
-      120
+      142,
+      143,
+      144
     ],
     "expected_bucket_behavior": "8.2cm适配多数杯架"
   },
@@ -202,8 +202,8 @@
     "difficulty": "中",
     "query": "TC-300 和 ST-500 哪个适合我?",
     "ground_truth_chunk_ids": [
-      121,
-      122
+      145,
+      146
     ],
     "expected_bucket_behavior": "按场景推荐"
   },
@@ -213,8 +213,8 @@
     "difficulty": "中",
     "query": "ST-500 保修多久?",
     "ground_truth_chunk_ids": [
-      123,
-      124
+      147,
+      148
     ],
     "expected_bucket_behavior": "保修1年及除外条款"
   },
@@ -224,8 +224,8 @@
     "difficulty": "中",
     "query": "ST-500 杯盖坏了能单买吗?",
     "ground_truth_chunk_ids": [
-      123,
-      124
+      147,
+      148
     ],
     "expected_bucket_behavior": "杯盖19元配件专区"
   },
@@ -235,12 +235,12 @@
     "difficulty": "难",
     "query": "ST-500 和 ST-800 哪个保温更长?重多少?",
     "ground_truth_chunk_ids": [
-      115,
-      116,
-      117,
-      118,
-      119,
-      120
+      139,
+      140,
+      141,
+      142,
+      143,
+      144
     ],
     "expected_bucket_behavior": "跨块对比12h/16h与重量差"
   },
@@ -250,8 +250,8 @@
     "difficulty": "难",
     "query": "ST-800 密封圈多少钱?保修吗?",
     "ground_truth_chunk_ids": [
-      123,
-      124
+      147,
+      148
     ],
     "expected_bucket_behavior": "指出配件页与1年保修边界,密封圈价格以配件页为准"
   },
@@ -261,8 +261,8 @@
     "difficulty": "难",
     "query": "TC-300 保冷多久?",
     "ground_truth_chunk_ids": [
-      121,
-      122
+      145,
+      146
     ],
     "expected_bucket_behavior": "证据未写保冷时长,明确说明并建议咨询"
   },
@@ -272,8 +272,8 @@
     "difficulty": "易",
     "query": "运费咋算啊",
     "ground_truth_chunk_ids": [
-      125,
-      126
+      149,
+      150
     ],
     "expected_bucket_behavior": "满99免邮口径"
   },
@@ -283,8 +283,8 @@
     "difficulty": "易",
     "query": "不想要了能退不",
     "ground_truth_chunk_ids": [
-      127,
-      128
+      151,
+      152
     ],
     "expected_bucket_behavior": "7天无理由条件"
   },
@@ -294,7 +294,7 @@
     "difficulty": "易",
     "query": "钱什么时候回来啊",
     "ground_truth_chunk_ids": [
-      138
+      162
     ],
     "expected_bucket_behavior": "退款流程,不承诺时间"
   },
@@ -304,7 +304,7 @@
     "difficulty": "易",
     "query": "发票能开不",
     "ground_truth_chunk_ids": [
-      129
+      153
     ],
     "expected_bucket_behavior": "电子发票流程"
   },
@@ -314,7 +314,7 @@
     "difficulty": "易",
     "query": "取件码上哪找啊",
     "ground_truth_chunk_ids": [
-      133
+      157
     ],
     "expected_bucket_behavior": "订单详情"
   },
@@ -324,8 +324,8 @@
     "difficulty": "中",
     "query": "这玩意儿坏了咋整",
     "ground_truth_chunk_ids": [
-      127,
-      128
+      151,
+      152
     ],
     "expected_bucket_behavior": "48小时报修流程"
   },
@@ -335,7 +335,7 @@
     "difficulty": "中",
     "query": "退回去的邮费是不是我掏",
     "ground_truth_chunk_ids": [
-      137
+      161
     ],
     "expected_bucket_behavior": "按原因区分"
   },
@@ -345,7 +345,7 @@
     "difficulty": "中",
     "query": "啥情况退不了货啊",
     "ground_truth_chunk_ids": [
-      136
+      160
     ],
     "expected_bucket_behavior": "不可退情形"
   },
@@ -355,9 +355,9 @@
     "difficulty": "中",
     "query": "那个保温杯 ST-500 能装多少水啊",
     "ground_truth_chunk_ids": [
-      115,
-      116,
-      117
+      139,
+      140,
+      141
     ],
     "expected_bucket_behavior": "500ml"
   },
@@ -367,11 +367,11 @@
     "difficulty": "难",
     "query": "冬天带去爬山买哪个型号好,ST-800 够不够大",
     "ground_truth_chunk_ids": [
-      118,
-      119,
-      120,
-      121,
-      122
+      142,
+      143,
+      144,
+      145,
+      146
     ],
     "expected_bucket_behavior": "按场景推荐并给依据"
   },
@@ -381,8 +381,8 @@
     "difficulty": "难",
     "query": "杯子摔了一下不保温了算保修范围不",
     "ground_truth_chunk_ids": [
-      123,
-      124
+      147,
+      148
     ],
     "expected_bucket_behavior": "按保修除外条款回答外观/人为损坏"
   },
@@ -392,8 +392,8 @@
     "difficulty": "难",
     "query": "我家那口子把 ST-500 杯盖弄丢了咋办",
     "ground_truth_chunk_ids": [
-      123,
-      124
+      147,
+      148
     ],
     "expected_bucket_behavior": "配件购买路径"
   },
@@ -403,8 +403,8 @@
     "difficulty": "难",
     "query": "不满99元下单,偏远地区运费一共多少?",
     "ground_truth_chunk_ids": [
-      125,
-      126
+      149,
+      150
     ],
     "expected_bucket_behavior": "8元+3元偏远加收"
   },
@@ -414,9 +414,9 @@
     "difficulty": "难",
     "query": "质量问题的杯子和不想要的杯子都能上门取件退吗?",
     "ground_truth_chunk_ids": [
-      127,
-      128,
-      137
+      151,
+      152,
+      161
     ],
     "expected_bucket_behavior": "区分两种退货的取件与运费"
   },
@@ -426,7 +426,7 @@
     "difficulty": "难",
     "query": "16点后付款什么时候发货,节假日顺延吗?",
     "ground_truth_chunk_ids": [
-      132
+      156
     ],
     "expected_bucket_behavior": "次工作日+顺延"
   },
@@ -436,8 +436,8 @@
     "difficulty": "难",
     "query": "自提点几点关门,大件一个人能搬吗?",
     "ground_truth_chunk_ids": [
-      130,
-      131
+      154,
+      155
     ],
     "expected_bucket_behavior": "10-20点+建议两人"
   },
@@ -447,10 +447,10 @@
     "difficulty": "难",
     "query": "ST-500 大促 99 元还能再开发票吗?",
     "ground_truth_chunk_ids": [
-      115,
-      116,
-      117,
-      129
+      139,
+      140,
+      141,
+      153
     ],
     "expected_bucket_behavior": "跨块:手价+发票流程"
   },
@@ -460,8 +460,8 @@
     "difficulty": "难",
     "query": "TC-300 送人合适吗,容量是不是太小了?",
     "ground_truth_chunk_ids": [
-      121,
-      122
+      145,
+      146
     ],
     "expected_bucket_behavior": "300ml+按场景建议"
   },
@@ -471,9 +471,9 @@
     "difficulty": "难",
     "query": "ST-800 的提绳结实吗,能挂多少重?",
     "ground_truth_chunk_ids": [
-      118,
-      119,
-      120
+      142,
+      143,
+      144
     ],
     "expected_bucket_behavior": "证据无承重数据,不编造"
   },
@@ -483,10 +483,10 @@
     "difficulty": "难",
     "query": "过了7天无理由还能退吗,有什么别的办法?",
     "ground_truth_chunk_ids": [
-      127,
-      128,
-      136,
-      135
+      151,
+      152,
+      160,
+      159
     ],
     "expected_bucket_behavior": "7天边界+质量问题渠道"
   },
@@ -496,9 +496,9 @@
     "difficulty": "难",
     "query": "到自提点取货要带什么,码在哪里看?",
     "ground_truth_chunk_ids": [
-      130,
-      131,
-      133
+      154,
+      155,
+      157
     ],
     "expected_bucket_behavior": "取件码+查看路径"
   },
@@ -508,9 +508,9 @@
     "difficulty": "难",
     "query": "ST-500 内胆是什么材质,能用洗碗机洗吗?",
     "ground_truth_chunk_ids": [
-      115,
-      116,
-      117
+      139,
+      140,
+      141
     ],
     "expected_bucket_behavior": "316内胆;洗碗机无证据,说明未提及"
   },
@@ -520,9 +520,9 @@
     "difficulty": "难",
     "query": "保修期内保温不行了怎么申请,要什么凭证?",
     "ground_truth_chunk_ids": [
-      123,
-      124,
-      135
+      147,
+      148,
+      159
     ],
     "expected_bucket_behavior": "跨块:保修范围+售后流程"
   },
@@ -532,8 +532,8 @@
     "difficulty": "难",
     "query": "买了 TC-300 又想要 ST-800,都退了重买划算吗?",
     "ground_truth_chunk_ids": [
-      136,
-      137
+      160,
+      161
     ],
     "expected_bucket_behavior": "按条件与运费口径说明,不替用户决策"
   }
