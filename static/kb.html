@@ -1,0 +1,578 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>喵帮忙 · 知识库运维台</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=ZCOOL+QingKe+HuangYou&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --wood-dark: #4e3421;
+    --wood-mid: #8a5a2b;
+    --wood-light: #a9743c;
+    --wood-top: #c08a4d;
+    --cream: #f9ecc9;
+    --cream-dark: #ecd9a8;
+    --orange: #e8842c;
+    --orange-dark: #c96a15;
+    --green-bubble: #dfeecb;
+    --beige: #f5eeda;
+    --ink: #4a2f14;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: "ZCOOL QingKe HuangYou", "Microsoft YaHei", sans-serif;
+    color: var(--ink);
+    background:
+      repeating-linear-gradient(0deg, transparent 0 34px, rgba(110,150,82,.22) 34px 36px),
+      repeating-linear-gradient(90deg, transparent 0 34px, rgba(110,150,82,.22) 34px 36px),
+      radial-gradient(ellipse at 50% 0%, #c3e0a9 0%, #aecb94 100%);
+    min-height: 100%;
+  }
+  /* 顶部木牌条:导航 + 页名 */
+  nav {
+    display: flex; align-items: center; gap: 14px;
+    padding: 10px 18px;
+    background:
+      repeating-linear-gradient(0deg, rgba(0,0,0,.07) 0 2px, transparent 2px 9px),
+      linear-gradient(180deg, #9a6a33, #7c4f22);
+    border-bottom: 4px solid var(--wood-dark);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.25);
+  }
+  nav .nav-title { color: #fff3d9; font-size: 18px; letter-spacing: 2px; text-shadow: 2px 2px 0 rgba(0,0,0,.35); }
+  nav a {
+    font-size: 14px; color: #ffe9c2; text-decoration: none;
+    padding: 5px 14px; border: 2px solid rgba(0,0,0,.25); border-radius: 8px;
+    background: rgba(255,255,255,.12);
+  }
+  nav a:hover { background: rgba(255,255,255,.25); }
+
+  .wrap { width: min(1180px, 100%); margin: 20px auto 40px; padding: 0 12px; display: flex; flex-direction: column; gap: 16px; }
+
+  /* 库存闸条 */
+  #gate {
+    display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
+    padding: 12px 16px;
+    border: 4px solid var(--wood-dark); border-radius: 14px;
+    background:
+      repeating-linear-gradient(0deg, rgba(0,0,0,.05) 0 2px, transparent 2px 11px),
+      linear-gradient(180deg, var(--wood-top) 0%, var(--wood-light) 34%, var(--wood-mid) 100%);
+    box-shadow: 0 6px 0 rgba(0,0,0,.25), inset 0 2px 0 rgba(255,255,255,.35);
+  }
+  .stat {
+    display: flex; flex-direction: column; align-items: center; min-width: 84px;
+    padding: 6px 12px; border-radius: 10px;
+    background: rgba(74,47,20,.16); border: 2px solid rgba(74,47,20,.35);
+  }
+  .stat .num { font-size: 22px; color: #fff3d9; text-shadow: 2px 2px 0 rgba(0,0,0,.3); }
+  .stat .lbl { font-size: 12px; color: #e8cfa0; }
+  #dual { font-size: 13px; padding: 6px 12px; border-radius: 8px; border: 2px solid; }
+  #dual.ok { color: #2e5c1e; background: #cfe6b4; border-color: #7fa35a; }
+  #dual.warn { color: #7a5a10; background: #f3dd9a; border-color: #c9a23f; }
+  #dual.down { color: #6b4a3a; background: #d8cfc2; border-color: #9c8f7d; }
+
+  /* 区块:木纹面板 */
+  section {
+    border: 4px solid var(--wood-dark); border-radius: 14px; overflow: hidden;
+    background:
+      repeating-linear-gradient(0deg, rgba(0,0,0,.05) 0 2px, transparent 2px 11px),
+      repeating-linear-gradient(90deg, rgba(255,255,255,.04) 0 2px, transparent 2px 13px),
+      linear-gradient(180deg, var(--wood-top) 0%, var(--wood-light) 34%, var(--wood-mid) 100%);
+    box-shadow: 0 6px 0 rgba(0,0,0,.25), inset 0 2px 0 rgba(255,255,255,.35);
+  }
+  section > h2 {
+    padding: 10px 16px; font-size: 17px; letter-spacing: 1px;
+    color: #fff3d9; text-shadow: 2px 2px 0 rgba(0,0,0,.35);
+    background:
+      repeating-linear-gradient(0deg, rgba(0,0,0,.07) 0 2px, transparent 2px 9px),
+      linear-gradient(180deg, #9a6a33, #7c4f22);
+    border-bottom: 4px solid var(--wood-dark);
+  }
+  .panel-body { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+
+  /* 输入/按钮:游戏按钮风(沿用 index.html) */
+  input[type=text], textarea, select {
+    font-family: inherit; font-size: 14px; color: var(--ink);
+    padding: 8px 12px; background: var(--beige);
+    border: 2px solid #b98d54; border-radius: 10px; outline: none;
+    box-shadow: inset 0 2px 4px rgba(0,0,0,.12);
+  }
+  input:focus, textarea:focus, select:focus { border-color: var(--orange); box-shadow: 0 0 0 3px rgba(232,132,44,.35), inset 0 2px 4px rgba(0,0,0,.12); }
+  button {
+    font-family: inherit; font-size: 14px; letter-spacing: 1px;
+    padding: 8px 18px; color: #fff7e6; text-shadow: 1px 1px 0 rgba(0,0,0,.3);
+    background: linear-gradient(180deg, #f6a54c 0%, var(--orange) 45%, var(--orange-dark) 100%);
+    border: 3px solid var(--wood-dark); border-radius: 10px;
+    box-shadow: 0 4px 0 var(--wood-dark), inset 0 2px 0 rgba(255,255,255,.45);
+    cursor: pointer;
+  }
+  button:hover:not(:disabled) { filter: brightness(1.06); }
+  button:active:not(:disabled) { transform: translateY(3px); box-shadow: 0 1px 0 var(--wood-dark), inset 0 2px 0 rgba(255,255,255,.45); }
+  button:disabled { filter: grayscale(.6); cursor: not-allowed; }
+  button.danger { background: linear-gradient(180deg, #e08a6a 0%, #c95b35 45%, #a03d1c 100%); }
+  .btn-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  .check { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: #fff3d9; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13px; background: var(--cream); border: 2px solid #b98d54; border-radius: 8px; overflow: hidden; }
+  th, td { padding: 7px 10px; border-bottom: 1px solid #d9c092; text-align: left; vertical-align: top; }
+  th { background: var(--cream-dark); }
+  tr:last-child td { border-bottom: none; }
+
+  .badge {
+    display: inline-block; font-size: 11px; padding: 1px 7px; margin: 1px 2px;
+    color: #fff7e6; text-shadow: 1px 1px 0 rgba(0,0,0,.3);
+    background: linear-gradient(180deg, var(--wood-light), var(--wood-mid));
+    border: 2px solid var(--wood-dark); border-radius: 6px; box-shadow: 0 2px 0 var(--wood-dark);
+  }
+  .badge.key { background: linear-gradient(180deg, #d9a441, #b07b1c); }
+  .badge.score { background: linear-gradient(180deg, #7fa35a, #5c8139); }
+  .badge.done { background: linear-gradient(180deg, #7fa35a, #5c8139); }
+  .badge.pending { background: linear-gradient(180deg, #c9a23f, #a07f1c); }
+  .badge.kept { background: linear-gradient(180deg, #7fa35a, #5c8139); }
+  .badge.extracted { background: linear-gradient(180deg, #c9a23f, #a07f1c); }
+  .badge.discarded { background: linear-gradient(180deg, #a05b45, #7a4030); }
+  .badge.queued { animation: blink 1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0.45; } }
+
+  .name-warn { color: #ffd7c4; font-size: 13px; min-height: 18px; }
+  .name-warn.bad { color: #ffb08e; }
+  .name-warn.ok { color: #cfe6b4; }
+  #entry-text { width: 100%; min-height: 140px; resize: vertical; }
+  .chunk-card {
+    background: var(--cream); border: 2px solid #b98d54; border-radius: 10px;
+    padding: 10px 12px; font-size: 13px; line-height: 1.6;
+  }
+  .chunk-card .meta { font-size: 12px; color: #8a6a3a; margin-bottom: 4px; }
+  .chunk-card .qs { margin: 4px 0; }
+  .chunk-card .ans { white-space: pre-wrap; background: rgba(255,255,255,.45); border-radius: 6px; padding: 6px 8px; }
+  .ab { display: flex; gap: 12px; flex-wrap: wrap; }
+  .ab > div { flex: 1; min-width: 300px; display: flex; flex-direction: column; gap: 8px; }
+  .ab h3 { font-size: 14px; }
+  .err-box { color: #7a2e1a; background: #f2d3c4; border: 2px solid #a05b45; border-radius: 8px; padding: 8px 10px; font-size: 13px; }
+  .hit { background: var(--cream); border: 2px solid #b98d54; border-radius: 10px; padding: 8px 10px; font-size: 13px; line-height: 1.55; }
+  .hit .score-line { font-size: 12px; color: #5c8139; margin-bottom: 3px; }
+
+  #toast {
+    position: fixed; right: 18px; bottom: 18px; z-index: 99;
+    max-width: 420px; padding: 10px 16px; font-size: 14px;
+    color: #fff7e6; text-shadow: 1px 1px 0 rgba(0,0,0,.35);
+    background: linear-gradient(180deg, var(--wood-light), var(--wood-mid));
+    border: 3px solid var(--wood-dark); border-radius: 12px;
+    box-shadow: 0 4px 0 var(--wood-dark), 0 10px 18px rgba(0,0,0,.25);
+    display: none; white-space: pre-wrap;
+  }
+  #toast.err { background: linear-gradient(180deg, #c95b35, #a03d1c); }
+  details.row-toggle > summary { cursor: pointer; font-size: 12px; color: #6b4a1c; list-style: none; }
+  details.row-toggle > summary::before { content: "▸ "; }
+  details.row-toggle[open] > summary::before { content: "▾ "; }
+</style>
+</head>
+<body>
+<nav>
+  <span class="nav-title">🐱 喵帮忙</span>
+  <a href="/">聊天页</a>
+  <a href="/kb">知识库</a>
+</nav>
+
+<div class="wrap">
+  <!-- 顶部库存闸条 -->
+  <div id="gate">
+    <span class="stat"><span class="num" id="g-total">–</span><span class="lbl">知识块</span></span>
+    <span class="stat"><span class="num" id="g-pending">–</span><span class="lbl">待向量化</span></span>
+    <span class="stat"><span class="num" id="g-milvus">–</span><span class="lbl">Milvus 条数</span></span>
+    <span class="stat"><span class="num" id="g-key">–</span><span class="lbl">关键条款</span></span>
+    <span id="dual" class="down">双写状态加载中…</span>
+  </div>
+
+  <!-- ① 建库材料录入 -->
+  <section id="sec-entry">
+    <h2>① 建库材料录入(录入后需点 ② 的建库作业入库)</h2>
+    <div class="panel-body">
+      <div class="btn-row">
+        <input type="text" id="entry-name" placeholder="文件名(如 faq_会员.md)" style="width:280px">
+        <span class="name-warn" id="entry-name-hint">前缀 faq_/policy_/manual_ 决定 content_type</span>
+      </div>
+      <textarea id="entry-text" placeholder="Markdown 内容(# 标题 / **问:** 行 / 表格均可)"></textarea>
+      <div class="btn-row">
+        <button id="entry-preview">切块预览</button>
+        <button id="entry-save">录入</button>
+        <label class="check"><input type="checkbox" id="entry-vectorize" checked> 顺手向量化(录入后跑建库作业)</label>
+      </div>
+      <div id="entry-preview-out"></div>
+    </div>
+  </section>
+
+  <!-- ② 建库材料清单 -->
+  <section id="sec-materials">
+    <h2>② 建库材料清单(data/knowledge/*.md)</h2>
+    <div class="panel-body">
+      <table id="materials-table">
+        <thead><tr><th>文件</th><th>类型</th><th>大小</th><th>块数</th><th>关键条款块</th><th>切块特性</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <div class="btn-row"><button id="btn-build">▶ kb-build 建库作业</button></div>
+    </div>
+  </section>
+
+  <!-- ③ 对话挖掘 -->
+  <section id="sec-mine">
+    <h2>③ 对话挖掘(从对话库挖 QA → 去重 → 保留入库)</h2>
+    <div class="panel-body">
+      <div class="btn-row">
+        <span class="stat"><span class="num" id="m-extracted">–</span><span class="lbl">抽出</span></span>
+        <span class="stat"><span class="num" id="m-kept">–</span><span class="lbl">保留</span></span>
+        <span class="stat"><span class="num" id="m-discarded">–</span><span class="lbl">丢弃</span></span>
+        <span class="stat"><span class="num" id="m-batches">–</span><span class="lbl">批次</span></span>
+      </div>
+      <table id="staging-table">
+        <thead><tr><th>#</th><th>批次</th><th>来源</th><th>问题</th><th>答案</th><th>状态</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <div class="btn-row">
+        <button id="btn-seed-conv">⑥ 灌入演示对话</button>
+        <button id="btn-mine">▶ kb-mine 挖掘作业</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ④ 向量化 -->
+  <section id="sec-vector">
+    <h2>④ 向量化(pending 补推 Milvus)</h2>
+    <div class="panel-body">
+      <div class="btn-row">
+        <span class="stat"><span class="num" id="v-pending">–</span><span class="lbl">pending</span></span>
+        <span class="stat"><span class="num" id="v-done">–</span><span class="lbl">done</span></span>
+        <span class="stat"><span class="num" id="v-milvus">–</span><span class="lbl">Milvus</span></span>
+      </div>
+      <div class="btn-row">
+        <button id="btn-vectorize">▶ kb-vectorize 补推作业</button>
+        <button id="btn-reset" class="danger">⚠ kb-reset 整库重置</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ⑤ 检索自测 A/B -->
+  <section id="sec-search">
+    <h2>⑤ 检索自测(dense 语义 vs like 旧表)</h2>
+    <div class="panel-body">
+      <div class="btn-row">
+        <input type="text" id="search-q" placeholder="查询,如:退货 运费" style="flex:1;min-width:220px">
+        <label>top_k <select id="search-topk"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option><option>10</option></select></label>
+        <button id="btn-search">检索</button>
+      </div>
+      <div class="ab">
+        <div><h3>dense(Milvus 语义,带 score)</h3><div id="search-dense" style="display:flex;flex-direction:column;gap:8px"></div></div>
+        <div><h3>like(旧 faq 表关键词,无分)</h3><div id="search-like" style="display:flex;flex-direction:column;gap:8px"></div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ⑥ 最近入库 -->
+  <section id="sec-recent">
+    <h2>⑥ 最近入库</h2>
+    <div class="panel-body">
+      <table id="recent-table">
+        <thead><tr><th>#</th><th>分类</th><th>问题摘要</th><th>类型</th><th>向量化</th><th>时间</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+</div>
+
+<div id="toast"></div>
+
+<script>
+const api = async (path, opts) => {
+  const resp = await fetch(path, opts);
+  let body = null;
+  try { body = await resp.json(); } catch (_) { /* 非 JSON 响应 */ }
+  if (resp.status === 409) throw new Error("__409__ 作业正在运行");
+  if (!resp.ok) throw new Error((body && body.detail) || ("HTTP " + resp.status));
+  return body;
+};
+
+const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+let toastTimer = null;
+function toast(msg, isErr) {
+  const el = document.getElementById("toast");
+  el.textContent = msg;
+  el.className = isErr ? "err" : "";
+  el.style.display = "block";
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.style.display = "none"; }, isErr ? 6000 : 3000);
+}
+
+// ---------- ① 文件名实时校验提示 ----------
+document.getElementById("entry-name").addEventListener("input", (e) => {
+  const raw = e.target.value.trim();
+  const nameHintEl = document.getElementById("entry-name-hint");
+  if (!raw) {
+    nameHintEl.className = "name-warn";
+    nameHintEl.textContent = "前缀 faq_/policy_/manual_ 决定 content_type";
+    return;
+  }
+  const bad = raw.includes("/") || raw.includes("\\") || raw.includes("..") || raw.startsWith(".");
+  if (bad) {
+    nameHintEl.className = "name-warn bad";
+    nameHintEl.textContent = "非法文件名(不可含路径分隔符 / .. / 点开头)";
+    return;
+  }
+  const prefix = raw.split("_", 1)[0];
+  const map = { faq: "faq(问答)", policy: "policy(政策条款)", manual: "manual(操作手册)" };
+  const finalName = raw.toLowerCase().endsWith(".md") ? raw : raw + ".md";
+  nameHintEl.className = "name-warn ok";
+  nameHintEl.textContent = map[prefix] ? `将判定为 ${map[prefix]} → 落盘 ${finalName}` : `无前缀兜底 other → 落盘 ${finalName}`;
+});
+
+// ---------- 切块卡片渲染(① 预览 / ② 送预览 共用) ----------
+function chunkCard(s, idx) {
+  const div = document.createElement("div");
+  div.className = "chunk-card";
+  const qHtml = (s.questions || []).map((q) => `<li>${esc(q)}</li>`).join("");
+  div.innerHTML =
+    `<div class="meta">块 ${idx + 1} · ${esc(s.section_path)} · 分类 ${esc(s.category)} ${s.is_key_clause ? '<span class="badge key">关键条款</span>' : ""}</div>` +
+    `<div class="qs">${qHtml}</div><div class="ans">${esc(s.answer)}</div>`;
+  return div;
+}
+
+document.getElementById("entry-preview").addEventListener("click", async () => {
+  const name = document.getElementById("entry-name").value.trim();
+  const content = document.getElementById("entry-text").value;
+  const out = document.getElementById("entry-preview-out");
+  if (!name || !content.trim()) { toast("先填文件名和内容", true); return; }
+  try {
+    const chunks = await api("/api/kb/preview", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, content }),
+    });
+    out.innerHTML = "";
+    chunks.forEach((c, i) => out.appendChild(chunkCard(c, i)));
+    toast(`切块预览:${chunks.length} 块(dry-run 零写盘)`);
+  } catch (err) { toast("预览失败:" + err.message, true); }
+});
+
+document.getElementById("entry-save").addEventListener("click", async () => {
+  const name = document.getElementById("entry-name").value.trim();
+  const content = document.getElementById("entry-text").value;
+  if (!name || !content.trim()) { toast("先填文件名和内容", true); return; }
+  try {
+    const r = await api("/api/kb/materials", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, content }),
+    });
+    toast(`已录入 ${r.name}(覆写:${r.overwrote ? "是" : "否"})——点 ② 的 kb-build 入库`);
+    refreshMaterials();
+    if (document.getElementById("entry-vectorize").checked) startBuild(true);
+  } catch (err) { toast("录入失败:" + err.message, true); }
+});
+
+// ---------- ② 材料清单 ----------
+function refreshMaterials() {
+  api("/api/kb/materials").then((rows) => {
+    const tb = document.querySelector("#materials-table tbody");
+    tb.innerHTML = "";
+    rows.forEach((m) => {
+      const tr = document.createElement("tr");
+      tr.innerHTML =
+        `<td>${esc(m.name)}</td><td>${esc(m.content_type)}</td><td>${(m.bytes / 1024).toFixed(1)} KB</td>` +
+        `<td>${m.chunks}</td><td>${m.key_clause_chunks}</td>` +
+        `<td>${(m.features || []).map((f) => `<span class="badge">${esc(f)}</span>`).join("") || "—"}</td>` +
+        `<td><button data-name="${esc(m.name)}">送预览</button></td>`;
+      tb.appendChild(tr);
+    });
+    tb.querySelectorAll("button[data-name]").forEach((btn) =>
+      btn.addEventListener("click", async () => {
+        const chunks = await api("/api/kb/materials/" + encodeURIComponent(btn.dataset.name) + "/chunks");
+        const out = document.getElementById("entry-preview-out");
+        out.innerHTML = "";
+        chunks.forEach((c, i) => out.appendChild(chunkCard(c, i)));
+        document.getElementById("entry-name").value = btn.dataset.name;
+        document.getElementById("sec-entry").scrollIntoView({ behavior: "smooth" });
+      })
+    );
+  }).catch((err) => toast("材料清单加载失败:" + err.message, true));
+}
+
+// ---------- ③ 挖掘暂存 ----------
+function refreshMine() {
+  Promise.all([api("/api/kb/inventory"), api("/api/kb/staging")]).then(([inv, rows]) => {
+    const s = inv.staging;
+    document.getElementById("m-extracted").textContent = s.extracted;
+    document.getElementById("m-kept").textContent = s.kept;
+    document.getElementById("m-discarded").textContent = s.discarded;
+    document.getElementById("m-batches").textContent = s.batches;
+    const tb = document.querySelector("#staging-table tbody");
+    tb.innerHTML = "";
+    rows.slice(0, 100).forEach((r) => {
+      const tr = document.createElement("tr");
+      tr.innerHTML =
+        `<td>${r.id}</td><td><details class="row-toggle"><summary>${esc(r.batch_no)}</summary></details></td>` +
+        `<td>${esc(r.source_ref)}</td><td>${esc(r.question)}</td>` +
+        `<td><details class="row-toggle"><summary>${esc((r.answer || "").slice(0, 40))}${(r.answer || "").length > 40 ? "…" : ""}</summary>${esc(r.answer)}</details></td>` +
+        `<td><span class="badge ${r.status}">${r.status}</span></td>`;
+      tb.appendChild(tr);
+    });
+  }).catch((err) => toast("挖掘区加载失败:" + err.message, true));
+}
+
+// ---------- ④/闸条 库存 ----------
+function refreshInventory() {
+  api("/api/kb/inventory").then((inv) => {
+    document.getElementById("g-total").textContent = inv.chunks_total;
+    document.getElementById("g-pending").textContent = inv.pending;
+    document.getElementById("g-milvus").textContent = inv.milvus_count == null ? "—" : inv.milvus_count;
+    document.getElementById("g-key").textContent = inv.key_clauses;
+    const dual = document.getElementById("dual");
+    if (inv.dual_write.ok === true) { dual.className = "ok"; dual.textContent = "双写一致"; }
+    else if (inv.dual_write.ok === false) { dual.className = "warn"; dual.textContent = inv.dual_write.note; }
+    else { dual.className = "down"; dual.textContent = inv.dual_write.note; }
+    document.getElementById("v-pending").textContent = inv.pending;
+    document.getElementById("v-done").textContent = inv.done;
+    document.getElementById("v-milvus").textContent = inv.milvus_count == null ? "—" : inv.milvus_count;
+  }).catch(() => {});
+}
+
+// ---------- ⑥ 最近入库 ----------
+function refreshRecent() {
+  api("/api/kb/chunks/recent?limit=20").then((rows) => {
+    const tb = document.querySelector("#recent-table tbody");
+    tb.innerHTML = "";
+    rows.forEach((r) => {
+      const tr = document.createElement("tr");
+      tr.innerHTML =
+        `<td>${r.id}</td><td>${esc(r.category)}</td><td>${esc(r.question_head)}</td>` +
+        `<td>${esc(r.content_type)}${r.is_key_clause ? ' <span class="badge key">关键</span>' : ""}</td>` +
+        `<td><span class="badge ${r.vectorize_status}">${r.vectorize_status}</span></td><td>${esc(r.created_at)}</td>`;
+      tb.appendChild(tr);
+    });
+  }).catch((err) => toast("最近入库加载失败:" + err.message, true));
+}
+
+function refreshAll() {
+  refreshInventory();
+  refreshMaterials();
+  refreshMine();
+  refreshRecent();
+}
+
+// ---------- 慢作业:202 → 按钮置灰 → 1.5s 并行轮询 jobs + inventory ----------
+function startJob(btn, op) {
+  const orig = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "运行中…";
+  api(op, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })
+    .then((r) => { pollJob(btn, orig, r.job_id); })
+    .catch((err) => {
+      btn.disabled = false;
+      btn.textContent = orig;
+      if (err.message.includes("__409__")) toast("作业正在运行", true);
+      else toast("作业启动失败:" + err.message, true);
+    });
+}
+
+// kb-build 需要 body(向量化开关),单独处理
+function startBuild(vectorize) {
+  const btn = document.getElementById("btn-build");
+  const orig = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "运行中…";
+  api("/api/kb/ops/kb-build", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ vectorize: !!vectorize }),
+  }).then((r) => {
+    pollJob(btn, orig, r.job_id);
+  }).catch((err) => {
+    btn.disabled = false;
+    btn.textContent = orig;
+    if (err.message.includes("__409__")) toast("作业正在运行", true);
+    else toast("建库作业启动失败:" + err.message, true);
+  });
+}
+
+function pollJob(btn, orig, jobId) {
+  const badge = document.createElement("span");
+  badge.className = "badge queued";
+  badge.textContent = jobId.slice(0, 8) + " 运行中";
+  btn.insertAdjacentElement("afterend", badge);
+  const timer = setInterval(async () => {
+    let st = null;
+    try { st = await api("/api/kb/jobs/" + jobId); } catch (_) { return; }
+    refreshInventory(); // 库存数增长即进度
+    if (st.status === "running") return;
+    clearInterval(timer);
+    badge.remove();
+    btn.disabled = false;
+    btn.textContent = orig;
+    if (st.status === "done") { toast(jobId.slice(0, 8) + " 完成"); refreshAll(); }
+    else { toast(jobId.slice(0, 8) + " 失败:" + String(st.error || "").slice(0, 200), true); }
+  }, 1500);
+}
+
+document.getElementById("btn-build").addEventListener("click", () => startBuild(true));
+document.getElementById("btn-mine").addEventListener("click", (e) => startJob(e.currentTarget, "/api/kb/ops/kb-mine"));
+document.getElementById("btn-vectorize").addEventListener("click", (e) => startJob(e.currentTarget, "/api/kb/ops/kb-vectorize"));
+document.getElementById("btn-seed-conv").addEventListener("click", async (e) => {
+  const btn = e.currentTarget;
+  btn.disabled = true;
+  try {
+    const r = await api("/api/kb/ops/seed-conv", { method: "POST" });
+    toast(`演示对话灌入:新增 ${r.seeded} / 跳过 ${r.skipped}`);
+    refreshMine();
+  } catch (err) { toast("灌入失败:" + err.message, true); }
+  finally { btn.disabled = false; }
+});
+document.getElementById("btn-reset").addEventListener("click", async (e) => {
+  if (!confirm("整库重置:Milvus 集合 + 知识块 + 挖掘暂存 全部清空,确认?")) return;
+  const btn = e.currentTarget;
+  btn.disabled = true;
+  try {
+    const r = await api("/api/kb/ops/kb-reset", { method: "POST" });
+    toast(`重置完成:Milvus 已清,清 staging ${r.staging_cleared} / chunks ${r.chunks_cleared}`);
+    refreshAll();
+  } catch (err) { toast("重置失败:" + err.message, true); }
+  finally { btn.disabled = false; }
+});
+
+// ---------- ⑤ 检索自测 A/B ----------
+document.getElementById("btn-search").addEventListener("click", async () => {
+  const q = document.getElementById("search-q").value.trim();
+  const topK = Number(document.getElementById("search-topk").value);
+  if (!q) { toast("先输入查询", true); return; }
+  const denseBox = document.getElementById("search-dense");
+  const likeBox = document.getElementById("search-like");
+  denseBox.innerHTML = likeBox.innerHTML = "";
+  try {
+    const r = await api("/api/kb/search", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ query: q, top_k: topK }),
+    });
+    if (r.dense && r.dense.error) denseBox.innerHTML = `<div class="err-box">dense 路故障:${esc(r.dense.error)}</div>`;
+    else if (!r.dense || !r.dense.length) denseBox.innerHTML = `<div class="hit">无命中</div>`;
+    else r.dense.forEach((h) => {
+      const d = document.createElement("div");
+      d.className = "hit";
+      d.innerHTML = `<div class="score-line"><span class="badge score">score ${h.score}</span></div>Q:${esc(h.question)}<br>A:${esc(h.answer)}`;
+      denseBox.appendChild(d);
+    });
+    if (r.like && r.like.error) likeBox.innerHTML = `<div class="err-box">like 路故障:${esc(r.like.error)}</div>`;
+    else if (!r.like || !r.like.length) likeBox.innerHTML = `<div class="hit">无命中</div>`;
+    else r.like.forEach((h) => {
+      const d = document.createElement("div");
+      d.className = "hit";
+      d.innerHTML = `<div class="score-line">关键词命中 · ${esc(h.category)}</div>Q:${esc(h.question)}<br>A:${esc(h.answer)}`;
+      likeBox.appendChild(d);
+    });
+  } catch (err) { toast("检索失败:" + err.message, true); }
+});
+
+// ---------- 初始加载 ----------
+refreshAll();
+</script>
+</body>
+</html>
