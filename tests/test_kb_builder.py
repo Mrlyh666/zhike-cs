@@ -12,6 +12,7 @@ from sqlalchemy import event  # noqa: E402
 from app.db.models import Base, Faq  # noqa: E402
 from app.db.session import SessionLocal, get_engine  # noqa: E402
 from app.knowledge.builder import (  # noqa: E402
+    MilvusKB,
     build_from_dir,
     migrate_faq,
     rebuild_pending,
@@ -162,3 +163,56 @@ def test_migrated_faq_go_through_rebuild(tmp_path):
         row = s.query(KnowledgeChunk).one()
         assert row.vectorize_status == "done"
         assert row.content_type == "faq"
+
+
+class _FakeMilvusClient:
+    """client 级桩:提供 MilvusKB.row_count/drop_collection 用到的三方法并记录调用。
+
+    drop_collection 会把 has_collection_flag 翻 False,模拟真实 MilvusClient 行为。
+    """
+
+    def __init__(self, has_collection: bool = True, row_count: str = "0"):
+        self.has_collection_flag = has_collection
+        self._row_count = row_count
+        self.drop_calls = 0
+
+    def has_collection(self, name):
+        assert name == MilvusKB.COLLECTION
+        return self.has_collection_flag
+
+    def get_collection_stats(self, name):
+        assert name == MilvusKB.COLLECTION
+        return {"row_count": self._row_count}
+
+    def drop_collection(self, name):
+        assert name == MilvusKB.COLLECTION
+        self.drop_calls += 1
+        self.has_collection_flag = False
+
+
+def test_build_from_dir_vectorize_false(tmp_path):
+    _write_kb_docs(tmp_path)
+    milvus = FakeMilvus()
+    stats = build_from_dir(tmp_path, milvus, _fake_embed, vectorize=False)
+    assert stats == {"inserted": 1, "vectorized": 0, "skipped": 0}
+    assert len(milvus.ensured_dims) == 0  # 未向量化时不建集合
+    assert milvus.upsert_count == 0
+    with SessionLocal() as s:
+        assert all(c.vectorize_status == "pending" for c in s.query(KnowledgeChunk))
+
+
+def test_milvus_row_count_missing_collection():
+    kb = MilvusKB(uri="http://127.0.0.1:1")
+    kb._client = _FakeMilvusClient(has_collection=False)
+    assert kb.row_count() == 0
+
+
+def test_milvus_row_count_value_and_drop_idempotent():
+    kb = MilvusKB(uri="http://127.0.0.1:1")
+    fake = _FakeMilvusClient(has_collection=True, row_count="26")
+    kb._client = fake
+    assert kb.row_count() == 26
+    kb.drop_collection()  # 有集合 → drop 被调
+    assert fake.drop_calls == 1
+    kb.drop_collection()  # 集合已不存在 → 静默,不抛
+    assert fake.drop_calls == 1

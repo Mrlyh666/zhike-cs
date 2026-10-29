@@ -94,6 +94,19 @@ class MilvusKB:
             for hit in res[0]
         ]
 
+    def row_count(self) -> int:
+        """集合当前条数(growing segment 统计可能滞后向下);集合不存在 → 0;连接异常向上抛(调用方降级)。"""
+        client = self._client_or_create()
+        if not client.has_collection(self.COLLECTION):
+            return 0
+        return int(client.get_collection_stats(self.COLLECTION)["row_count"])
+
+    def drop_collection(self) -> None:
+        """幂等删除集合:不存在则静默返回;连接异常向上抛。"""
+        client = self._client_or_create()
+        if client.has_collection(self.COLLECTION):
+            client.drop_collection(self.COLLECTION)
+
 
 def _vector_text(chunk: KnowledgeChunk) -> str:
     """category + questions + answer 三格拼成向量化文本(元数据只存不进向量,见 spec G3)。"""
@@ -137,10 +150,11 @@ def _vectorize_pending(db, milvus, embed: Embed) -> int:
     return count
 
 
-def build_from_dir(docs_dir: Path, milvus, embed: Embed) -> dict:
+def build_from_dir(docs_dir: Path, milvus, embed: Embed, vectorize: bool = True) -> dict:
     """读 docs_dir/*.md → chunk → MySQL pending(幂等)→ embed → Milvus upsert → 回填 done。
 
-    返回 {inserted, vectorized, skipped}。embed 异常:pending 已提交,向上抛(降级契约)。
+    返回 {inserted, vectorized, skipped}。vectorize=False 只落 pending 不向量化
+    (/kb 手工录入"录入与向量化解耦"入口);embed 异常:pending 已提交,向上抛(降级契约)。
     """
     docs_dir = Path(docs_dir)
     stats = {"inserted": 0, "vectorized": 0, "skipped": 0}
@@ -167,8 +181,9 @@ def build_from_dir(docs_dir: Path, milvus, embed: Embed) -> dict:
                 )
                 stats["inserted"] += 1
         db.commit()  # 先持久化 pending:即便随后 embed 中断,漏块也可由 rebuild_pending 补齐
-        milvus.ensure_collection(Settings().embed_dim)
-        stats["vectorized"] = _vectorize_pending(db, milvus, embed)
+        if vectorize:
+            milvus.ensure_collection(Settings().embed_dim)
+            stats["vectorized"] = _vectorize_pending(db, milvus, embed)
     finally:
         db.close()
     return stats
