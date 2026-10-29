@@ -51,8 +51,13 @@ def query_faq(keyword: str) -> str:
         rewritten = rewrite_query(keyword)  # fail-open:失败回退原 query
         try:
             hits = hybrid_search(rewritten, rerank_fn=rerank)
+            if any(h.get("score_is_rrf") for h in hits):
+                # rerank 降级 → score 是 RRF 分,与 kb_min_score 不同尺度,拿它撞阈值会把
+                # "重排故障"误判成"没有相关 FAQ":按检索不可用走 LIKE 保底(契约一致)。
+                # (raise 需在内层 try 内,才能被下方 except 捕获走 LIKE,而非外层兜底)
+                raise RetrievalUnavailable("rerank 降级,RRF 分不可用阈值过滤")
         except RetrievalUnavailable:
-            # 混合检索不可用(嵌入未配置 / Milvus 宕机):降级 LIKE,契约不变
+            # 混合检索不可用(嵌入未配置 / Milvus 宕机 / rerank 降级):降级 LIKE,契约不变
             return _like_fallback(keyword)
         min_score = Settings().kb_min_score
         hits = [h for h in hits if float(h.get("score") or 0.0) >= min_score]

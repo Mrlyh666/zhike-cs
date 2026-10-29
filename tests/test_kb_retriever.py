@@ -215,6 +215,14 @@ def test_hybrid_degrades_to_rrf_when_rerank_fails():
 
     out = hybrid_search("邮费", milvus=milvus, embed=_fake_embed, rerank_fn=boom)
     assert [r["chunk_id"] for r in out] == [1, 2]  # RRF 原序降级,不抛
+    assert all(r["score_is_rrf"] for r in out)  # T6 评审:降级必须打标记,防 RRF 分误撞阈值
+
+
+def test_hybrid_rerank_success_has_no_rrf_marker():
+    milvus = FakeMilvusKB(hybrid_hits=[_hy_hit(1, 0.03)])
+    out = hybrid_search("邮费", milvus=milvus, embed=_fake_embed,
+                        rerank_fn=lambda q, docs, top_n: [{"index": 0, "score": 0.88}])
+    assert out[0]["score"] == 0.88 and "score_is_rrf" not in out[0]
 
 
 def test_hybrid_degrades_to_dense_when_sparse_errors():

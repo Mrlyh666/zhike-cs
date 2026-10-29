@@ -249,6 +249,30 @@ def test_query_faq_all_below_threshold(monkeypatch):
     assert data == {"found": False}
 
 
+def test_query_faq_rerank_degraded_falls_back_to_like(monkeypatch):
+    """T6 评审 Important:rerank 降级 → RRF 分不可撞阈值 → 按检索不可用走 LIKE 保底。"""
+    import app.tools.faq as faq_mod
+    from app.db.models import Base, Faq
+    from app.db.session import SessionLocal, get_engine
+
+    Base.metadata.create_all(get_engine())  # 本文件无 setup seed,LIKE 兜底数据自备
+    with SessionLocal() as s:
+        s.add(Faq(question="退货政策是什么?", answer="7 天无理由退货。", category="售后"))
+        s.commit()
+
+    monkeypatch.setattr(faq_mod, "rewrite_query", lambda q, **k: q)
+    monkeypatch.setattr(
+        faq_mod, "hybrid_search",
+        lambda q, top_k=None, **k: [
+            {"chunk_id": 1, "id": 1, "score": 0.03, "score_is_rrf": True,
+             "question": "q", "answer": "a", "category": "c", "content_type": "faq", "section_path": "s"}
+        ],
+    )
+    data = json.loads(query_faq.invoke({"keyword": "退货"}))  # 自备 faq 含"退货" → LIKE 命中
+    assert data["found"] is True
+    assert all("退货" in f["question"] for f in data["faqs"])
+
+
 def test_query_faq_rewrite_fail_open_does_not_break_hit(monkeypatch):
     """改写 fail-open:让 rewrite_query 内部真失败(桩 LLM 抛异常),检索应收到原 query 并照常命中。"""
     import app.knowledge.query_rewrite as qr

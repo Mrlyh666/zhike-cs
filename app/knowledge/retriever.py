@@ -87,7 +87,8 @@ def hybrid_search(
 
     - 命中项 [{"chunk_id","id","score","question","answer","category","content_type","section_path"}]
       (元数据直接取自 Milvus,T2 schema 已存;score 为 rerank 分或 RRF 分);
-    - rerank_fn(query, documents, top_k) 失败 → 降级返回 RRF 原序前 top_k(不抛);
+    - rerank_fn(query, documents, top_k) 失败 → 降级返回 RRF 原序前 top_k(不抛),
+      且每行带 score_is_rrf=True 标记(RRF 分与 kb_min_score 不同尺度,调用方勿直接撞阈值);
     - hybrid 调用失败(含 sparse 纯符号拒收) → 降级 dense 单路(不抛);dense 也失败 → RetrievalUnavailable;
     - embed 异常 → RetrievalUnavailable(调用方降级)。
     """
@@ -165,5 +166,9 @@ def hybrid_search(
                 if 0 <= int(item["index"]) < len(rows)
             ]
         except Exception as exc:
+            # 降级 RRF 原序并打标记:RRF 分与 kb_min_score 不同尺度,线上调用方
+            # (query_faq)见到标记应按"检索不可用"降级,勿拿 RRF 分撞阈值误判"无命中"。
             logger.warning("rerank 失败,降级 RRF 原序: %s", exc)
+            for r in rows:
+                r["score_is_rrf"] = True
     return rows[:k]
