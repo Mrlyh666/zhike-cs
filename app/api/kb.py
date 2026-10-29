@@ -9,11 +9,14 @@ from pathlib import Path
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
-from sqlalchemy import func
+from sqlalchemy import delete, func
 
+from app.core.jobs import JobAlreadyRunning, get as job_get, submit
+from app.db.seed import seed_conversations
 from app.db.session import SessionLocal
-from app.knowledge.builder import MilvusKB
+from app.knowledge.builder import MilvusKB, build_from_dir, rebuild_pending
 from app.knowledge.chunking import ChunkSpec, chunk_features, chunk_markdown
+from app.knowledge.dig import collect_file_sessions, run_dig
 from app.knowledge.embedding import embed_query
 from app.knowledge.models import KnowledgeChunk, QaExtractionStaging
 from app.knowledge.retriever import RetrievalUnavailable, semantic_search
@@ -89,6 +92,10 @@ class SaveIn(BaseModel):
 class SearchIn(BaseModel):
     query: str
     top_k: int = 3
+
+
+class BuildIn(BaseModel):
+    vectorize: bool = True
 
 
 # ---------- 读侧端点 ----------
@@ -270,3 +277,80 @@ def search(body: SearchIn) -> dict:
     except Exception as exc:
         like = {"error": f"faq 查询失败: {exc}"}
     return {"dense": dense, "like": like}
+
+
+# ---------- 作业端点(T6) ----------
+
+
+@router.post("/ops/seed-conv")
+def ops_seed_conv() -> dict:
+    """⑥ 演示对话灌库(快操作,同步;session_id 判重幂等)。"""
+    return seed_conversations(KB_CONV_DIR)
+
+
+@router.post("/ops/kb-build", status_code=202)
+def ops_kb_build(body: BuildIn | None = None) -> dict:
+    """③ 建库:真 build_from_dir 双写 + (可选)向量化;慢操作,作业化(202 + job_id)。"""
+    vectorize = body.vectorize if body is not None else True
+    try:
+        jid = submit("kb-build", build_from_dir, KB_DOCS_DIR, _milvus(), _embed(), vectorize=vectorize)
+    except JobAlreadyRunning:
+        raise HTTPException(status_code=409, detail="kb-build 作业已在运行")
+    return {"job_id": jid, "vectorize": vectorize}
+
+
+@router.post("/ops/kb-mine", status_code=202)
+def ops_kb_mine() -> dict:
+    """③ 对话挖掘:真 run_dig(抽取→staging→去重→kept 双写+向量化)。"""
+    sessions = collect_file_sessions(KB_CONV_DIR)
+    if not sessions:
+        raise HTTPException(status_code=400, detail=f"{KB_CONV_DIR} 下无 .md 会话文件")
+    try:
+        jid = submit("kb-mine", run_dig, sessions, _milvus(), _embed(), _llm())
+    except JobAlreadyRunning:
+        raise HTTPException(status_code=409, detail="kb-mine 作业已在运行")
+    return {"job_id": jid, "sessions": len(sessions)}
+
+
+@router.post("/ops/kb-vectorize", status_code=202)
+def ops_kb_vectorize() -> dict:
+    """③ pending 重向量化(中断重跑 / Milvus 宕机恢复后补)。"""
+    try:
+        jid = submit("kb-vectorize", rebuild_pending, _milvus(), _embed())
+    except JobAlreadyRunning:
+        raise HTTPException(status_code=409, detail="kb-vectorize 作业已在运行")
+    return {"job_id": jid}
+
+
+@router.post("/ops/kb-reset")
+def ops_kb_reset() -> dict:
+    """整库重置:先 drop Milvus(失败→500,DB 未动),再清两张 DB 表;中途失败 500+detail,残留可见,重按收敛。"""
+    try:
+        _milvus().drop_collection()
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Milvus drop 失败(DB 未动,重按即可收敛): {exc}")
+    try:
+        with SessionLocal() as session:
+            staging_cleared = session.execute(delete(QaExtractionStaging)).rowcount
+            chunks_cleared = session.execute(delete(KnowledgeChunk)).rowcount
+            session.commit()
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"DB 清空失败(Milvus 已清,重按可收敛): {exc}")
+    return {"milvus_dropped": True, "staging_cleared": staging_cleared, "chunks_cleared": chunks_cleared}
+
+
+@router.get("/jobs/{job_id}")
+def job_state(job_id: str) -> dict:
+    """作业状态(页面轮询用;未知 job_id → 404)。"""
+    st = job_get(job_id)
+    if st is None:
+        raise HTTPException(status_code=404, detail="unknown job_id")
+    return {
+        "job_id": st.job_id,
+        "op": st.op,
+        "status": st.status,
+        "result": st.result,
+        "error": st.error,
+        "started_at": st.started_at,
+        "finished_at": st.finished_at,
+    }
