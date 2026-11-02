@@ -103,3 +103,18 @@ def test_seed_conversations_idempotent(tmp_path):
     assert seed_conversations(dir=tmp_path) == {"seeded": 0, "skipped": 1}
     with SessionLocal() as session:
         assert session.query(Message).count() == 2  # 未重复灌入
+
+
+def test_conversation_trace_model_roundtrip():
+    """Ch05 T1:conversation_traces 表往返;匿名会话 conversation_id 为 NULL。"""
+    from app.db.models import ConversationTrace
+
+    with SessionLocal() as session:
+        session.add(ConversationTrace(node="retrieval", payload='{"hits": 3}',
+                                      duration_ms=42))
+        session.commit()
+        row = session.query(ConversationTrace).one()
+        assert row.node == "retrieval" and row.payload == '{"hits": 3}'
+        assert row.duration_ms == 42
+        assert row.conversation_id is None
+        assert row.created_at is not None

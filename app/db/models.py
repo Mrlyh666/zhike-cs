@@ -104,3 +104,20 @@ class FaithCase(Base):
     last_seen_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     resolution: Mapped[str | None] = mapped_column(String(300), nullable=True)
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class ConversationTrace(Base):
+    """节点级轨迹表(Ch05 spec §9.1):七节点逐节点留痕 + summary 行,验收 1 机器可查。
+
+    节点行由 logging 节点统一 flush(各节点只缓冲进 State.trace,C7);
+    payload 存关键产出 JSON(text 列);匿名会话 conversation_id 为 NULL(C8)。
+    """
+
+    __tablename__ = "conversation_traces"
+
+    id: Mapped[int] = mapped_column(_BIGINT, primary_key=True, autoincrement=True)
+    conversation_id: Mapped[int | None] = mapped_column(_BIGINT, nullable=True)
+    node: Mapped[str] = mapped_column(String(64))
+    payload: Mapped[str | None] = mapped_column(Text, nullable=True)
+    duration_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())

@@ -22,6 +22,10 @@ class Settings(BaseSettings):
     kb_chunk_max_chars: int = 500
     kb_overlap_chars: int = 80
 
+    # ── ch05 Agent 循环增量 ──────────────────────────────────
+    max_agent_steps: int = 5
+    max_agent_output_tokens: int = 800
+
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
 
