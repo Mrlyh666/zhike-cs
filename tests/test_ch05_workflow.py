@@ -15,7 +15,16 @@ def test_route_next_all_exits():  # 分流写死,逐出口钉死
 
 
 @pytest.mark.asyncio
-async def test_workflow_coref_passthrough_and_trace_buffer():
+async def test_workflow_coref_passthrough_and_trace_buffer(monkeypatch):
+    # Ruling(T3):intent 节点实装后,T2 测试须桩掉 get_llm(返无效 JSON → fallback),
+    # 否则触真实端点(单测隔离约定)。其余断言不动。
+    from langchain_core.messages import AIMessage
+
+    class _BadIntentLLM:
+        async def ainvoke(self, messages, **kw):
+            return AIMessage(content="不是 JSON")
+
+    monkeypatch.setattr("app.agent.nodes.get_llm", lambda: _BadIntentLLM())
     g = build_workflow(checkpointer=InMemorySaver())
     cfg = {"configurable": {"thread_id": "w1"}}
     out = await g.ainvoke({"raw_message": "退货政策", "conversation_id": None}, cfg)

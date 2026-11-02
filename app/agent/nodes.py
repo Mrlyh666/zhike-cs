@@ -3,7 +3,12 @@
 节点职责(spec §6):每个节点返回 state 片段 + 缓冲一条 trace 行
 {"node","payload"};trace 由 logging 节点统一 flush 落库(C7)。
 """
-from langchain_core.messages import AIMessage, HumanMessage
+import json
+
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+
+from app.core.llm import get_llm
+from app.prompts.intent import INTENT_PROMPT
 
 CHITCHAT_TEXT = "喵~我在喵帮忙,关于商品、订单、售后都可以问我哦!"
 COMPLAINT_TEXT = (
@@ -14,6 +19,8 @@ COMPLAINT_TEXT = (
 # 手/建单标记(拍板 ⑤:文本标记 → handoff 帧;C14:标记文本保留在原文)
 _HANDOFF_MARKERS = {"【转人工】": "human", "【建工单】": "ticket"}
 
+INTENT_LABELS = ["物流", "订单", "商品咨询", "退款退货", "售后", "投诉", "闲聊"]
+
 
 def _trace_row(node: str, payload: dict) -> dict:
     return {"node": node, "payload": payload}
@@ -21,6 +28,37 @@ def _trace_row(node: str, payload: dict) -> dict:
 
 def _scan_handoff(text: str) -> list[str]:
     return [kind for marker, kind in _HANDOFF_MARKERS.items() if marker in text]
+
+
+def parse_intent_response(text: str) -> tuple[str | None, float | None]:
+    """模型输出 → (intent, confidence) 容错解析(Review Focus 3)。
+
+    剥离 ```json 围栏、取首个 {...} 片段再 parse;intent 不在七类或
+    畸形输出一律归 (None, None) → 路由 fallback(拍板 ④)。
+    """
+    if not text or not text.strip():
+        return None, None
+    body = text.strip()
+    if "```" in body:  # markdown 代码块包裹:取围栏内内容
+        body = body.split("```")[1] if body.count("```") >= 2 else body
+        body = body.strip()
+        if body.lower().startswith("json"):
+            body = body[4:].strip()
+    start, end = body.find("{"), body.rfind("}")
+    if start < 0 or end <= start:
+        return None, None
+    try:
+        data = json.loads(body[start:end + 1])
+    except (json.JSONDecodeError, ValueError):
+        return None, None
+    intent = data.get("intent")
+    if intent not in INTENT_LABELS:
+        return None, None
+    try:
+        conf = float(data.get("confidence", 0.0))
+    except (TypeError, ValueError):
+        conf = None
+    return intent, conf
 
 
 async def coref_node(state) -> dict:
@@ -32,10 +70,16 @@ async def coref_node(state) -> dict:
 
 
 async def intent_node(state) -> dict:
-    """意图识别(T2 桩:不调模型;T3 实装)。"""
+    """意图识别(T3 实装):一次模型调用判七类,输出 JSON(C11)。"""
+    resp = await get_llm().ainvoke([
+        SystemMessage(content=INTENT_PROMPT.format()),
+        HumanMessage(content=state["resolved_query"]),
+    ])
+    intent, conf = parse_intent_response(resp.content or "")
     return {
-        "intent": None,
-        "trace": [_trace_row("intent", {"intent": None})],
+        "intent": intent,
+        "intent_confidence": conf,
+        "trace": [_trace_row("intent", {"intent": intent, "confidence": conf})],
     }
 
 
