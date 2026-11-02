@@ -7,10 +7,15 @@ import json
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
+from app.core.config import settings
 from app.core.llm import get_llm
+from app.db.pool import add_low_confidence_question
+from app.knowledge.reranker import rerank
+from app.knowledge.retriever import RetrievalUnavailable, hybrid_search
 from app.prompts.intent import INTENT_PROMPT
 
 CHITCHAT_TEXT = "喵~我在喵帮忙,关于商品、订单、售后都可以问我哦!"
+FALLBACK_TEXT = "抱歉,这个问题我暂时处理不了,已为您记录,建议转人工客服"
 COMPLAINT_TEXT = (
     "非常抱歉给您带来不愉快的体验。您可以选择【转人工】让人工客服跟进,"
     "或【建工单】留下问题,我们会尽快处理。"
@@ -106,13 +111,69 @@ async def route_node(state) -> dict:
 
 
 async def retrieval_node(state) -> dict:
-    """知识检索(T2 桩:透传;T4 实装强制检索)。"""
-    return {"trace": [_trace_row("retrieval", {"stub": True})]}
+    """知识检索(T4 实装):强制 RAG(spec §6.4),证据存 state。
+
+    RetrievalUnavailable → 空证据(闸会拦,兜底话术)。
+    citations 帧不在此处发——C13 裁决:发出去无法收回,改由 gate 判定通过后发。
+    """
+    try:
+        hits = hybrid_search(state["resolved_query"], rerank_fn=rerank)
+    except RetrievalUnavailable:
+        hits = []
+    evidence_score = (
+        max(float(h.get("score") or 0.0) for h in hits) if hits else None
+    )
+    return {
+        "evidence": hits,
+        "evidence_score": evidence_score,
+        "trace": [_trace_row("retrieval", {
+            "hits": len(hits), "max_score": evidence_score})],
+    }
+
+
+def gate_passes(evidence: list, evidence_score: float | None,
+                threshold: float) -> bool:
+    """闸判定(纯函数,spec §6.5 / C2):非空 且 max_score ≥ 阈值。"""
+    return bool(evidence) and evidence_score is not None \
+        and evidence_score >= threshold
+
+
+def _evidence_items(evidence: list[dict]) -> list[dict]:
+    """citations items 结构(拍板 8):n/chunk_id/section_path/question/answer。"""
+    return [
+        {"n": i + 1,
+         "chunk_id": f.get("chunk_id"),
+         "section_path": f.get("section_path") or "",
+         "question": f.get("question") or "",
+         "answer": f.get("answer") or ""}
+        for i, f in enumerate(evidence)
+    ]
 
 
 async def gate_node(state) -> dict:
-    """置信度闸(T2 桩:恒过;T4 实装阈值判定)。"""
-    return {"gate_passed": True, "trace": [_trace_row("gate", {"passed": True})]}
+    """置信度闸(T4 实装,spec §6.5):证据够 → citations → agent;
+    弱 → 兜底话术 + 入池 + handoff(只转人工,C15)→ logging。不发 citations(C13)。"""
+    evidence = state.get("evidence") or []
+    score = state.get("evidence_score")
+    threshold = settings.kb_min_score
+    passed = gate_passes(evidence, score, threshold)
+    from langgraph.config import get_stream_writer
+    w = get_stream_writer()
+    if passed:
+        w({"type": "citations", "items": _evidence_items(evidence)})
+    else:
+        w({"type": "content", "text": FALLBACK_TEXT})
+        try:
+            add_low_confidence_question(
+                state["resolved_query"], "证据不足", state.get("conversation_id"))
+        except Exception:  # fail-silent:DB 故障不阻塞对话
+            pass
+        w({"type": "handoff", "options": ["human"]})
+    return {
+        "gate_passed": passed,
+        "trace": [_trace_row("gate", {
+            "passed": passed, "max_score": score, "threshold": threshold})],
+    }
 
 
 async def agent_node(state) -> dict:
