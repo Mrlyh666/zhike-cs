@@ -177,15 +177,33 @@ async def gate_node(state) -> dict:
 
 
 async def agent_node(state) -> dict:
-    """主力 Agent(T2 桩;T5 实装 ReAct 子循环)。"""
-    text = "stub agent"
+    """主力 Agent(T5 实装):ReAct 子循环(spec §7),骨架核心节点。"""
+    from langgraph.config import get_stream_writer
+
+    from app.agent.agent_loop import run_agent_loop
+    from app.tools.registry import TOOLS
+
+    text, steps, response_messages = await run_agent_loop(
+        llm=get_llm(),
+        tools=TOOLS,  # C9:只读四件套,不绑 create_ticket
+        history=state.get("messages") or [],
+        query=state["resolved_query"],
+        evidence=state.get("evidence") or [],
+        writer=get_stream_writer(),
+        max_steps=settings.max_agent_steps,
+        max_output_tokens=settings.max_agent_output_tokens,
+        context_budget=settings.max_context_tokens,
+    )
+    handoff_options = _scan_handoff(text)  # C14:标记保留原文,选项另发帧
+    w = get_stream_writer()
+    if handoff_options:
+        w({"type": "handoff", "options": handoff_options})
     return {
         "agent_text": text,
-        "response_messages": [
-            HumanMessage(state["resolved_query"]),
-            AIMessage(text),
-        ],
-        "trace": [_trace_row("agent", {"steps": 0, "stub": True})],
+        "agent_steps": steps,
+        "response_messages": response_messages,
+        "handoff_options": handoff_options,
+        "trace": [_trace_row("agent", {"steps": len(steps)})],
     }
 
 

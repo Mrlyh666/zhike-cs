@@ -1,6 +1,6 @@
 """Ch05 T3:意图识别——JSON 容错解析 + 分流路由 + 标注评估集。"""
 import pytest
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, AIMessageChunk
 from langgraph.checkpoint.memory import InMemorySaver
 
 from app.agent.nodes import parse_intent_response
@@ -31,7 +31,8 @@ def test_parse_garbage_is_none():
 
 
 class StubLLM:
-    """按调用次序返回预设文本;记录收到的 messages。"""
+    """按调用次序返回预设文本;记录收到的 messages。
+    双兼容桩(Ruling T5):ainvoke 供 intent 节点,astream/bind_tools 供 agent 节点。"""
 
     def __init__(self, texts):
         self._texts = list(texts)
@@ -40,6 +41,12 @@ class StubLLM:
     async def ainvoke(self, messages, **kw):
         self.calls.append(list(messages))
         return AIMessage(content=self._texts.pop(0))
+
+    def bind_tools(self, tools, **kw):
+        return self
+
+    async def astream(self, messages, **kw):
+        yield AIMessageChunk(content="好的")
 
 
 @pytest.mark.asyncio
