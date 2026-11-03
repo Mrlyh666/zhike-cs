@@ -120,5 +120,7 @@ async def run_agent_loop(
 
     if not final_text.strip():
         final_text = FALLBACK_TEXT
+        # 兜底文本补发 content 帧(旧两枪管线吐兜底帧;空文本收敛时用户需要看到它)
+        writer({"type": "content", "text": final_text})
     response_messages.append(AIMessage(content=final_text))
     return final_text, steps, response_messages

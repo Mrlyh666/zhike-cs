@@ -9,7 +9,9 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
 from app.core.config import settings
 from app.core.llm import get_llm
+from app.db.models import Message
 from app.db.pool import add_low_confidence_question
+from app.db.session import SessionLocal
 from app.knowledge.reranker import rerank
 from app.knowledge.retriever import RetrievalUnavailable, hybrid_search
 from app.prompts.intent import INTENT_PROMPT
@@ -207,9 +209,51 @@ async def agent_node(state) -> dict:
     }
 
 
+_ROLE_MAP = {"human": "user", "ai": "assistant", "system": "system", "tool": "tool"}
+
+
 async def logging_node(state) -> dict:
-    """日志记录(T2 桩:append 历史 + 占位 trace;T6 实装落库)。"""
+    """日志记录(T6 实装):trace 统一 flush 落库 + messages 落库 + 历史入 State。
+
+    所有落库 fail-silent(DB 故障不阻塞对话);trace 行由各节点缓冲到此统一写(C7)。
+    """
+    from app.db.log import append_message, append_trace_row
+
+    conversation_id = state.get("conversation_id")
+    for row in state.get("trace") or []:
+        append_trace_row(conversation_id, row["node"], row.get("payload"))
+    summary = {
+        "turn": None,
+        "intent": state.get("intent"),
+        "route": state.get("route"),
+        "final": (state.get("agent_text") or state.get("fixed_response")
+                  or FALLBACK_TEXT)[:500],
+        "handoff": state.get("handoff_options") or [],
+    }
+    if conversation_id is not None:
+        try:
+            # turn = 该会话已有 assistant 消息数 + 1
+            with SessionLocal() as session:  # type: ignore[name-defined]
+                turn = (
+                    session.query(Message)
+                    .filter_by(conversation_id=conversation_id, role="assistant")
+                    .count()
+                    + 1
+                )
+        except Exception:  # fail-silent
+            turn = 1
+        summary["turn"] = turn
+        append_trace_row(conversation_id, "summary", summary)
+        for m in state.get("response_messages") or []:
+            role = _ROLE_MAP.get(m.type, m.type)  # human/ai → user/assistant
+            append_message(conversation_id, role, str(m.content),
+                           tool_calls=(
+                               [tc.get("name", "") for tc in getattr(m, "tool_calls", [])]
+                               if getattr(m, "tool_calls", None) else None
+                           ),
+                           tool_call_id=getattr(m, "tool_call_id", None))
     return {
         "messages": list(state.get("response_messages") or []),
-        "trace": [_trace_row("logging", {"turn": None, "stub": True})],
+        "trace": [_trace_row("logging", {
+            "turn": summary["turn"], "final_len": len(summary["final"])})],
     }

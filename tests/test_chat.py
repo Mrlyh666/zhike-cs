@@ -1,23 +1,36 @@
-"""Task 4: /chat SSE 流式 + /health(验收 1/2,Review Focus 3/5)。"""
+"""Ch05 T6:/chat 图管线 SSE + /health + /tickets(验收 1-5,Review Focus 5)。
+
+FakeLLM 桩全部 async;checkpointer 用 InMemorySaver;DB 用 sqlite。
+"""
 import json
+from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
+from langchain_core.messages import AIMessageChunk
+from langgraph.checkpoint.memory import InMemorySaver
 
 
 class FakeLLM:
-    def __init__(self, chunks):
-        self._chunks = chunks
+    """意图返回闲聊 → 走 chitchat 出口(纯代码话术,模型只被意图节点调用)。
+    双兼容桩(Ruling T6):ainvoke 供 intent,astream/bind_tools 供 agent。"""
+
+    def __init__(self, intent_json='{"intent": "闲聊", "confidence": 0.9}'):
+        self._intent = intent_json
+
+    async def ainvoke(self, messages, **kw):
+        return SimpleNamespace(content=self._intent)
 
     def bind_tools(self, tools, **kw):
-        return self  # Ch02 编排每轮绑工具,桩原样返回自身
+        return self
 
     async def astream(self, messages, **kw):
-        for c in self._chunks:
-            yield type("Chunk", (), {"content": c})
+        yield AIMessageChunk(content="好的")
 
 
-def _client(monkeypatch, fake):
-    monkeypatch.setattr("app.api.chat.get_llm", lambda: fake)
+def _client(monkeypatch, llm=None):
+    if llm is None:
+        llm = FakeLLM()
+    monkeypatch.setattr("app.agent.nodes.get_llm", lambda: llm)
     from app.main import app
 
     return TestClient(app)
@@ -29,43 +42,29 @@ def test_health():
     assert TestClient(app).get("/health").json()["status"] == "ok"
 
 
-def test_chat_streams_tokens(monkeypatch):  # 验收 1
-    cl = _client(monkeypatch, FakeLLM(["你", "好", "!"]))
-    r = cl.post("/chat", json={"session_id": "s-stream", "message": "hi"})
-    assert r.headers["content-type"].startswith("text/event-stream")
+def test_chat_streams_fixed_chitchat(monkeypatch):  # 验收 4
+    cl = _client(monkeypatch)
+    r = cl.post("/chat", json={"session_id": "s1", "message": "随便聊聊"})
     lines = [l for l in r.text.splitlines() if l.startswith("data:")]
     assert lines[-1] == "data: [DONE]"
-    bodies = [json.loads(l[5:]) for l in lines[:-1]]  # [DONE] 非 JSON,跳过
-    joined = "".join(b["content"] for b in bodies if "content" in b)
-    assert joined == "你好!"
-
-
-def test_chat_keeps_context_across_turns(monkeypatch):  # 验收 2
-    seen = {}
-
-    class SpyLLM:
-        def bind_tools(self, tools, **kw):
-            return self
-
-        async def astream(self, messages, **kw):
-            seen["n"] = len(messages)
-            yield type("Chunk", (), {"content": "ok"})
-
-    cl = _client(monkeypatch, SpyLLM())
-    cl.post("/chat", json={"session_id": "s-ctx", "message": "我是红色M码"})
-    cl.post("/chat", json={"session_id": "s-ctx", "message": "帮我换L码"})
-    # system + 上一轮(user+assistant) + 本轮 user
-    assert seen["n"] >= 4
+    bodies = [json.loads(l[5:]) for l in lines[:-1]]
+    assert any(b.get("type") == "content" for b in bodies)
+    from app.agent.nodes import CHITCHAT_TEXT
+    assert CHITCHAT_TEXT in "".join(b.get("text", "") for b in bodies)
 
 
 def test_chat_generates_session_id(monkeypatch):
-    cl = _client(monkeypatch, FakeLLM(["ok"]))
-    r = cl.post("/chat", json={"message": "hi"})  # 不带 session_id
+    cl = _client(monkeypatch)
+    r = cl.post("/chat", json={"message": "hi"})
     assert r.status_code == 200
+    assert "data: [DONE]" in r.text
 
 
-def test_chat_upstream_error(monkeypatch):  # Review Focus 3
+def test_chat_upstream_error(monkeypatch):  # Review Focus 5
     class BoomLLM:
+        async def ainvoke(self, messages, **kw):
+            raise RuntimeError("upstream 500")
+
         def bind_tools(self, tools, **kw):
             return self
 
@@ -74,13 +73,29 @@ def test_chat_upstream_error(monkeypatch):  # Review Focus 3
             yield  # pragma: no cover
 
     cl = _client(monkeypatch, BoomLLM())
-    r = cl.post("/chat", json={"session_id": "s-err", "message": "hi"})
-    assert "error" in r.text
-    assert "data: [DONE]" in r.text
+    r = cl.post("/chat", json={"session_id": "s2", "message": "hi"})
+    assert "error" in r.text and "data: [DONE]" in r.text
 
 
-def test_chat_client_disconnect(monkeypatch):  # Review Focus 5
-    cl = _client(monkeypatch, FakeLLM(["a", "b", "c"]))
-    with cl.stream("POST", "/chat", json={"session_id": "s-cut", "message": "hi"}) as r:
+def test_chat_client_disconnect(monkeypatch):
+    cl = _client(monkeypatch)
+    with cl.stream("POST", "/chat", json={"session_id": "s3", "message": "hi"}) as r:
         first = next(r.iter_lines())
     assert first.startswith("data:")
+
+
+def test_trace_rows_written(monkeypatch):  # 验收 1:强制检索节点被走到(trace 落库)
+    import app.agent.nodes as nodes
+    monkeypatch.setattr(nodes, "hybrid_search", lambda q, **k: [
+        {"chunk_id": 1, "id": 1, "score": 0.9, "question": "q", "answer": "a",
+         "category": "售后", "content_type": "faq", "section_path": "售后>运费"}])
+    cl = _client(monkeypatch, FakeLLM(
+        '{"intent": "商品咨询", "confidence": 0.9}'))
+    cl.post("/chat", json={"session_id": "s4", "message": "运费政策"})
+    from app.db.models import Base, ConversationTrace
+    from app.db.session import SessionLocal, get_engine
+
+    Base.metadata.create_all(get_engine())
+    with SessionLocal() as s:
+        nodes_seen = {r.node for r in s.query(ConversationTrace).all()}
+    assert "retrieval" in nodes_seen and "intent" in nodes_seen

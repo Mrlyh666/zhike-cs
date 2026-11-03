@@ -1,9 +1,10 @@
 """落痕写入器:供 /chat 调用,落痕不应打断对话(DB 异常吞掉并记日志)。"""
+import json
 import logging
 
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.db.models import Base, Conversation, Message
+from app.db.models import Base, Conversation, ConversationTrace, Message
 from app.db.session import SessionLocal, engine
 
 logger = logging.getLogger(__name__)
@@ -56,6 +57,34 @@ def append_message(
             session.commit()
     except Exception:
         logger.exception("落痕写入失败 conversation_id=%s", conversation_id)
+
+
+def append_trace_row(
+    conversation_id: int | None,
+    node: str,
+    payload: dict | None = None,
+    duration_ms: int | None = None,
+    session_factory: sessionmaker | None = None,
+) -> None:
+    """节点级轨迹落库(Ch05 spec §9.1):节点行由 logging 节点统一 flush(C7)。
+
+    SQLAlchemy insert 直接构造 ConversationTrace,fail-silent(DB 故障不阻塞对话)。
+    """
+    if session_factory is None:
+        session_factory = SessionLocal
+    try:
+        with session_factory() as session:  # type: Session
+            session.add(
+                ConversationTrace(
+                    conversation_id=conversation_id,
+                    node=node,
+                    payload=json.dumps(payload, ensure_ascii=False) if payload else None,
+                    duration_ms=duration_ms,
+                )
+            )
+            session.commit()
+    except Exception:
+        logger.exception("trace 落库失败 node=%s", node)
 
 
 def mark_handled(conversation_id: int) -> None:

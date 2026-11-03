@@ -205,7 +205,7 @@ def run_ch04_faithfulness(evalset: list[dict], strategy: str = "hybrid_rerank") 
 
     返回 [{eval_id, bucket, faith: 'faithful'|'hallucination', reason, answer}]。
     """
-    from app.api.chat import build_evidence_block
+    from app.agent.agent_loop import build_evidence_block  # Ch05:证据块从 chat.py 迁至 agent_loop
     from app.core.config import Settings
     from app.knowledge.faith import upsert_faith_case
     from app.knowledge.retriever import RetrievalUnavailable, hybrid_search

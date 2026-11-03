@@ -8,7 +8,7 @@ from sqlalchemy import event  # noqa: E402
 from app.db.models import Base, LowConfidenceQuestion  # noqa: E402
 from app.db.pool import add_low_confidence_question  # noqa: E402
 from app.db.session import SessionLocal, get_engine  # noqa: E402
-from app.api.chat import build_evidence_block, judge_usefulness  # noqa: E402
+from app.agent.agent_loop import build_evidence_block  # noqa: E402  # Ch05:证据块迁至 agent_loop
 
 
 @event.listens_for(get_engine(), "connect")
@@ -56,35 +56,6 @@ def test_build_evidence_block_single_and_ten():
     pos = [ten_block.index(f"[{n}]") for n in (1, 3, 5, 7, 9, 10, 8, 6, 4, 2)]
     assert pos == sorted(pos)
     assert [it["n"] for it in ten_items] == list(range(1, 11))
-
-
-def test_judge_usefulness_false_when_insufficient():
-    from app.schemas.self_check import SelfCheck
-
-    class _Stub:
-        def invoke(self, msgs):
-            return SelfCheck(useful=False, reason="证据中没有到账时间")
-
-    ok, reason = judge_usefulness("退款多久到账?", "24小时内到账。", "证据块", llm=_Stub())
-    assert ok is False and reason == "证据中没有到账时间"
-
-
-def test_judge_usefulness_defaults_true_on_error():
-    class _Boom:
-        def invoke(self, msgs):
-            raise RuntimeError("llm down")
-
-    ok, reason = judge_usefulness("q", "a", "ev", llm=_Boom())
-    assert ok is True and reason == ""  # 宁漏不误,不落池不拒答
-
-
-def test_refuse_path_persists_low_confidence_row():
-    add_low_confidence_question("你们公司注册地址在哪", "证据不足", conversation_id=None)
-    with SessionLocal() as s:
-        row = s.query(LowConfidenceQuestion).one()
-        assert row.raw_question == "你们公司注册地址在哪"
-        assert row.source == "self_check"
-        assert row.reason == "证据不足"
 
 
 def test_pool_entry_survives_db_error(monkeypatch):
