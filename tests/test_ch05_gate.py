@@ -86,3 +86,28 @@ async def test_strong_evidence_passes_with_citations(monkeypatch):
     cites = [f for f in frames if f.get("type") == "citations"]
     assert cites and cites[0]["items"][0]["chunk_id"] == 11
     assert not any(f.get("type") == "handoff" for f in frames)
+
+
+@pytest.mark.asyncio
+async def test_rrf_degraded_score_not_used_for_gate(monkeypatch):
+    """I3 修复复现:rerank 降级返 RRF 分(人为拉高 0.9)→ 按检索不可用处理,
+    不拿 RRF 分撞 kb_min_score 过闸(当前实现直接 max 撞阈值 → RED)。"""
+    import app.agent.nodes as nodes
+    monkeypatch.setattr(nodes, "get_llm",
+                        lambda: _StubLLM('{"intent": "商品咨询", "confidence": 0.9}'))
+    monkeypatch.setattr(nodes, "hybrid_search", lambda q, **k: [
+        {"chunk_id": 1, "id": 1, "score": 0.9, "score_is_rrf": True,
+         "question": "q", "answer": "a", "category": "c",
+         "content_type": "faq", "section_path": "s"}])
+    pooled = []
+    monkeypatch.setattr(nodes, "add_low_confidence_question",
+                        lambda q, r, cid: pooled.append((q, r)))
+    from app.agent.workflow import build_workflow
+    g = build_workflow(checkpointer=InMemorySaver())
+    frames = []
+    async for part in g.astream({"raw_message": "退货政策", "conversation_id": None},
+                                {"configurable": {"thread_id": "g3"}},
+                                stream_mode="custom"):
+        frames.append(part)
+    assert not any(f.get("type") == "citations" for f in frames)
+    assert pooled == [("退货政策", "证据不足")]  # RRF 降级按弱证据走兜底+入池

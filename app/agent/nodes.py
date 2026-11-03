@@ -99,7 +99,6 @@ async def route_node(state) -> dict:
         "投诉": "complaint", "闲聊": "chitchat",
     }.get(intent, "fallback")  # 未知/None → fallback(拍板 ④)
     out: dict = {"route": route}
-    text = state.get("fixed_response")
     if route in ("chitchat", "complaint"):
         text = CHITCHAT_TEXT if route == "chitchat" else COMPLAINT_TEXT
         out["fixed_response"] = text
@@ -108,6 +107,11 @@ async def route_node(state) -> dict:
         if route == "complaint":
             out["handoff_options"] = _scan_handoff(text)
             get_stream_writer()({"type": "handoff", "options": out["handoff_options"]})
+        # I1 修复:固定话术出口也产 response_messages——history 不丢、messages 落库
+        out["response_messages"] = [
+            HumanMessage(content=state["resolved_query"]),
+            AIMessage(content=text),
+        ]
     out["trace"] = [_trace_row("route", {"route": route})]
     return out
 
@@ -122,6 +126,12 @@ async def retrieval_node(state) -> dict:
         hits = hybrid_search(state["resolved_query"], rerank_fn=rerank)
     except RetrievalUnavailable:
         hits = []
+    # I3 修复:rerank 降级返 RRF 分(~0.016 量级,与 kb_min_score 不同尺度),
+    # 拿它撞阈值会把"重排故障"误判成"证据够"——按检索不可用处理
+    # (与 Ch04 query_faq 的 score_is_rrf 判据对齐)。
+    degraded = any(h.get("score_is_rrf") for h in hits)
+    if degraded:
+        hits = []
     evidence_score = (
         max(float(h.get("score") or 0.0) for h in hits) if hits else None
     )
@@ -129,7 +139,8 @@ async def retrieval_node(state) -> dict:
         "evidence": hits,
         "evidence_score": evidence_score,
         "trace": [_trace_row("retrieval", {
-            "hits": len(hits), "max_score": evidence_score})],
+            "hits": len(hits), "max_score": evidence_score,
+            "degraded": degraded})],
     }
 
 
@@ -163,6 +174,7 @@ async def gate_node(state) -> dict:
     w = get_stream_writer()
     if passed:
         w({"type": "citations", "items": _evidence_items(evidence)})
+        out: dict = {"gate_passed": True}
     else:
         w({"type": "content", "text": FALLBACK_TEXT})
         try:
@@ -171,11 +183,17 @@ async def gate_node(state) -> dict:
         except Exception:  # fail-silent:DB 故障不阻塞对话
             pass
         w({"type": "handoff", "options": ["human"]})
-    return {
-        "gate_passed": passed,
-        "trace": [_trace_row("gate", {
-            "passed": passed, "max_score": score, "threshold": threshold})],
-    }
+        # I1 修复:弱证据出口同样产 response_messages——历史连续、turn 计算正确
+        out = {
+            "gate_passed": False,
+            "response_messages": [
+                HumanMessage(content=state["resolved_query"]),
+                AIMessage(content=FALLBACK_TEXT),
+            ],
+        }
+    out["trace"] = [_trace_row("gate", {
+        "passed": out["gate_passed"], "max_score": score, "threshold": threshold})]
+    return out
 
 
 async def agent_node(state) -> dict:
@@ -220,8 +238,6 @@ async def logging_node(state) -> dict:
     from app.db.log import append_message, append_trace_row
 
     conversation_id = state.get("conversation_id")
-    for row in state.get("trace") or []:
-        append_trace_row(conversation_id, row["node"], row.get("payload"))
     summary = {
         "turn": None,
         "intent": state.get("intent"),
@@ -243,6 +259,13 @@ async def logging_node(state) -> dict:
         except Exception:  # fail-silent
             turn = 1
         summary["turn"] = turn
+    # I4 修复:logging 行先构造,与各节点行一起 flush——它是最后节点,
+    # 自己追加的行若不在 flush 序列里就永不落库
+    logging_row = _trace_row("logging", {
+        "turn": summary["turn"], "final_len": len(summary["final"])})
+    for row in [logging_row, *(state.get("trace") or [])]:
+        append_trace_row(conversation_id, row["node"], row.get("payload"))
+    if conversation_id is not None:
         append_trace_row(conversation_id, "summary", summary)
         for m in state.get("response_messages") or []:
             role = _ROLE_MAP.get(m.type, m.type)  # human/ai → user/assistant
@@ -254,6 +277,5 @@ async def logging_node(state) -> dict:
                            tool_call_id=getattr(m, "tool_call_id", None))
     return {
         "messages": list(state.get("response_messages") or []),
-        "trace": [_trace_row("logging", {
-            "turn": summary["turn"], "final_len": len(summary["final"])})],
+        "trace": [logging_row],
     }

@@ -65,6 +65,15 @@ async def test_react_multi_step_and_handoff_marker(monkeypatch):
     assert tools == ["query_order", "query_logistics"]  # 验收 5:多步
     assert len([f for f in frames if f.get("type") == "content"
                 and "我查下订单" in f["text"]]) == 1  # 空块已跳
+    # I5 修复:RF1 判别式——空 content 帧不得存在(否则说明空块没跳过)
+    assert not any(f.get("type") == "content" and not f["text"] for f in frames)
+    # I5 修复:RF2 判别式——tool 帧 args 必须是完整聚合后的 JSON(碎片拼接正确)
+    order_frame = next(f for f in frames
+                       if f.get("type") == "tool" and f["name"] == "query_order")
+    assert order_frame["args"] == {"order_id": "1001"}
+    logistics_frame = next(f for f in frames
+                           if f.get("type") == "tool" and f["name"] == "query_logistics")
+    assert logistics_frame["args"] == {"order_id": "1001"}
     hf = [f for f in frames if f.get("type") == "handoff"]
     assert hf and hf[0]["options"] == ["human"]  # 【转人工】标记扫描
 

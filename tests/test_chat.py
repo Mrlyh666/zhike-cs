@@ -84,6 +84,37 @@ def test_chat_client_disconnect(monkeypatch):
     assert first.startswith("data:")
 
 
+def test_multi_turn_history_via_checkpointer(monkeypatch):
+    """I2 修复:with TestClient 触发 lifespan → AsyncSqliteSaver 跨轮持久化;
+    第二轮 agent 入参含第一轮 user+assistant 历史(钉住拍板①的 checkpointer 语义)。"""
+    from langchain_core.messages import AIMessage, AIMessageChunk
+    from app.main import app
+
+    seen = {}
+
+    class _BizLLM:
+        async def ainvoke(self, messages, **kw):
+            return AIMessage(content='{"intent": "订单", "confidence": 0.9}')
+
+        def bind_tools(self, tools, **kw):
+            return self
+
+        async def astream(self, messages, **kw):
+            seen["msgs"] = list(messages)
+            yield AIMessageChunk(content="好的")
+
+    monkeypatch.setattr("app.agent.nodes.get_llm", lambda: _BizLLM())
+    with TestClient(app) as cl:  # context manager 触发 lifespan
+        cl.post("/chat", json={"session_id": "p1", "message": "第一轮"})
+        seen.clear()
+        cl.post("/chat", json={"session_id": "p1", "message": "第二轮"})
+    msgs = seen["msgs"]
+    contents = [(getattr(m, "type", ""), getattr(m, "content", "")) for m in msgs]
+    assert ("human", "第一轮") in contents   # 第一轮 user 历史
+    assert ("ai", "好的") in contents        # 第一轮 assistant 历史
+    assert ("human", "第二轮") in contents   # 本轮 user
+
+
 def test_trace_rows_written(monkeypatch):  # 验收 1:强制检索节点被走到(trace 落库)
     import app.agent.nodes as nodes
     monkeypatch.setattr(nodes, "hybrid_search", lambda q, **k: [

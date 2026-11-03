@@ -70,13 +70,17 @@ Controller 裁定(写进本 spec,实现者照做,非用户拍板项):
 ### 5.1 七节点图(直线 + 条件边)
 
 ```
-START → coref → intent → route ─┬─(chitchat/complaint)→ END(话术+选项)
+START → coref → intent → route ─┬─(chitchat/complaint)→ logging → END(话术+选项)
                                ├─(knowledge)→ retrieval → gate ─┬─(证据够)→ agent → logging → END
-                               │                             └─(证据弱)→ END(兜底话术+入池)
+                               │                             └─(证据弱)→ logging → END(兜底话术+入池)
                                └─(business/fallback)→ agent → logging → END
 ```
 
-- 闲聊 / 投诉出口不进 agent,话术在 route 节点产出后直接 END
+- 闲聊 / 投诉出口不进 agent,话术在 route 节点产出;**出口统一过 logging**——
+  checkpointer 跨轮持久化 trace/messages,直连 END 会让这些出口的 trace 永不 flush、
+  历史断档(实现裁定,T2 Ruling,替代原直连 END 的简化图示)
+- gate 弱证据出口同样过 logging(同上)
+- 固定话术出口与弱证据出口同样产 response_messages,保证历史连续
 - 条件边函数读 `state["route"]` 返回下一节点名(纯代码,写死)
 - 投诉出口话术带【转人工】【建工单】标记 → emit handoff 帧(同 ⑤ 标记解析,不过模型)
 
@@ -139,8 +143,9 @@ trace 记 payload={"route"}。
 ### 6.4 retrieval(知识检索,仅 knowledge 出口走到)
 - `hybrid_search(resolved_query, rerank_fn=rerank)`(复用 Ch04 检索器,含改写)
 - 检索失败(RetrievalUnavailable)→ 空证据 + 异常降级说明(闸会拦,兜底话术)
-- 产出 citations 帧(复用 build_evidence_block 的 items 结构)
-- trace 记 payload={"hits": 命中数, "max_score"}
+- **rerank 降级(任一行 `score_is_rrf=True`)→ RRF 分与 `kb_min_score` 不同尺度,按检索不可用处理(证据清空)**——与 Ch04 query_faq 判据对齐(终审 I3 裁定)
+- **不在本节点发 citations 帧**——帧发出无法收回,改由 gate 判定通过后发(实现裁定,替代原"retrieval 节点产出 citations 帧")
+- trace 记 payload={"hits": 命中数, "max_score", "degraded"}
 
 ### 6.5 gate(置信度闸,仅 knowledge 出口)
 - 证据够(非空 且 max_score ≥ `kb_min_score`,拍板 C2)→ gate_passed=True → agent
@@ -208,7 +213,7 @@ CREATE TABLE conversation_traces (
 );
 ```
 
-节点行由各节点自己落库(fail-silent,payload 摘要);logging 节点追加 summary 行(turn/intent/route/final_text/handoff_options)。无 turn 列——轮次由 summary 行承载,节点行按 created_at 还原。
+节点行由 logging 节点统一 flush(各节点只把轨迹行缓冲进 State.trace,C7);logging 节点自己的行与 summary 行一并落库(终审 I4 裁定:logging 是最后节点,自己追加的行不在 flush 序列就永不落库)。无 turn 列——轮次由 summary 行承载,节点行按 created_at 还原。
 
 ### 9.2 checkpointer
 - 运行时:`AsyncSqliteSaver.from_conn_string("data/checkpoints.db")`,FastAPI lifespan 管理(async with),存 app.state.checkpointer
@@ -222,7 +227,7 @@ CREATE TABLE conversation_traces (
 |---|---|---|
 | content | 两枪管线 | 保留(闲聊话术 / 兜底话术 / Agent 流式) |
 | tool | Ch02 工具帧 | 保留(agent 子循环内 emit) |
-| citations | Ch04 证据帧 | 保留(retrieval 节点) |
+| citations | Ch04 证据帧 | 保留(gate 节点判定通过后发,非 retrieval——终审 I4 前裁定) |
 | refuse | Ch04 事后自评帧 | **砍掉**(自评退役,拍板 ②) |
 | handoff | 无 | **新增**(转人工/建工单选项) |
 | error / [DONE] | 保留 | 保留 |

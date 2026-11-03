@@ -323,8 +323,8 @@ async function streamChat(message, onDelta, onTool, onFrame) {
           else if (obj.type === "citations") onFrame({ citations: obj.items });
           else if (obj.type === "handoff") onFrame({ handoff: obj.options });
           else if (obj.type === "error") streamError = obj.message;  // 新错误帧
-          else if (obj.error) streamError = obj.error;               // 兼容旧帧
-          else if (obj.content) onDelta(obj.content);
+          else if (obj.type === "content") onDelta(obj.text);          // Ch05:type=content 帧(旧:裸 content 键)
+          else if (obj.content) onDelta(obj.content);                  // 兼容旧帧
         } catch (_) { /* 忽略无法解析的行 */ }
       }
     }
