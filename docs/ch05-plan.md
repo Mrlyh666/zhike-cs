@@ -213,8 +213,9 @@ from app.agent.workflow import build_workflow, route_next
 
 
 def test_route_next_all_exits():  # 分流写死,逐出口钉死
-    assert route_next({"route": "chitchat"}) == "END"
-    assert route_next({"route": "complaint"}) == "END"
+    # Ruling(T2):chitchat/complaint 出口统一过 logging 做 trace flush + 历史落库
+    assert route_next({"route": "chitchat"}) == "logging"
+    assert route_next({"route": "complaint"}) == "logging"
     assert route_next({"route": "knowledge"}) == "retrieval"
     assert route_next({"route": "business"}) == "agent"
     assert route_next({"route": "fallback"}) == "agent"
@@ -251,7 +252,9 @@ Expected: FAIL with "ModuleNotFoundError: No module named 'app.agent.workflow'"
   - agent 节点(T2 桩):agent_text="stub agent"、response_messages=[HumanMessage(resolved_query), AIMessage("stub agent")]
   - logging 节点(T2 桩):`messages.extend(response_messages)`(C10 语义)
   - 每个节点统一:返回 dict 片段 + trace 行格式 {"node","payload"}
-- `app/agent/workflow.py`:build_workflow(checkpointer) —— StateGraph(AgentState) 加七节点;START→coref→intent→route;`route_next` 作 conditional;retrieval→gate;gate conditional:gate_passed→agent、else→END;agent→logging→END;compile(checkpointer=checkpointer)
+- `app/agent/workflow.py`:build_workflow(checkpointer) —— StateGraph(AgentState) 加七节点;START→coref→intent→route;`route_next` 作 conditional;retrieval→gate;gate conditional:gate_passed→agent、else→logging(Ruling T2:弱证据出口也过 logging 统一 flush);agent→logging;logging→END;compile(checkpointer=checkpointer)
+
+> **Ruling(T2,记台账):** route_next(chitchat/complaint) 与 gate-弱证据返回 "logging" 而非 END——checkpointer 跨轮持久化 trace/messages,直连 END 会让这些出口的 trace 永远不 flush、历史断档。spec §5.1 图示的"直连 END"视为简化。代价:若按原图执行,chitchat 轮无留痕,验收 4 机器查 trace 语义错乱。
 
 - [ ] **Step 4: Run test to verify it passes**
 
@@ -352,14 +355,15 @@ async def test_complaint_emits_handoff_options(monkeypatch):
     monkeypatch.setattr(nodes, "get_llm", lambda: StubLLM([
         '{"intent": "投诉", "confidence": 1.0}']))
     from app.agent.workflow import build_workflow
-    frames = []
     g = build_workflow(checkpointer=InMemorySaver())
     cfg = {"configurable": {"thread_id": "t-hf"}}
+    frames = []
     async for part in g.astream({"raw_message": "我要投诉", "conversation_id": None},
                                 cfg, stream_mode="custom"):
         frames.append(part)
-    assert out_options := next((f.get("options") for f in frames
-                                if f.get("type") == "handoff"), None) == ["human", "ticket"]
+    hf = [f for f in frames if f.get("type") == "handoff"]
+    assert hf and hf[0]["options"] == ["human", "ticket"]
+    out = await g.ainvoke({"raw_message": "我要投诉", "conversation_id": None}, cfg)
     assert out["fixed_response"] == nodes.COMPLAINT_TEXT  # 安抚话术含双标记
 ```
 
@@ -449,8 +453,8 @@ async def test_weak_evidence_fallback_no_citations_with_handoff(monkeypatch):
     hf = [f for f in frames if f.get("type") == "handoff"]
     assert hf and hf[0]["options"] == ["human"]
     assert pooled == [("政策问题", "证据不足")]  # 弱证据入池
-    final = [f for f in frames if f.get("type") == "done"]
-    assert final and "转人工" in final[0]["text"]
+    final = [f for f in frames if f.get("type") == "content" and "转人工" in f["text"]]
+    assert final  # 兜底话术走 content 帧(帧协议无 done 帧,[DONE] 是 SSE 收尾)
 ```
 
 - [ ] **Step 2: Run test to verify it fails**
