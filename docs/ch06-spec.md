@@ -9,7 +9,7 @@ Ch05 落地了七节点 Workflow,分流器由三个"最简"节点构成:coref(�
 agent/检索再强也答非所问。
 
 本章基于 Ch05 图管线(app/agent/workflow.py 七节点)扩展,不重写:coref/intent
-节点实装升级、新增 refund_subflow 子图、State 扩展字段、/chat 增加 resume 入参。
+节点实装升级、新增退款三节点(order_inject→policy_search→agent_refund)、State 扩展字段、/chat 增加 resume 入参。
 
 ## 2. 目标 / 非目标 / 反目标
 
@@ -65,7 +65,7 @@ agent/检索再强也答非所问。
 **用户确认(brainstorm 对话)**:
 - **R1**:暂停-恢复机制——缺订单号时发 order_select 帧列出候选订单、本轮
   正常结束;用户点选后前端把选择作为新请求送回(带 resume 标记),图靠
-  START 条件边直达 refund_subflow 续上子流程,不重跑全管线。认可。
+  START 条件边直达 order_inject 续上退款流程,不重跑全管线。认可。
 - **R2**:候选订单来源用演示版 query_recent_orders(list_recent_orders 普通
   函数),无别的想法。
 
@@ -77,22 +77,23 @@ agent/检索再强也答非所问。
   本轮原文;输出 JSON {resolved_query, rewritten_query}:resolved 补全指代、
   rewritten 口语归一;问题已完整则两字段同原文)。LLM 异常/JSON 非法 →
   降级原样透传(resolved=rewritten=raw,不阻塞)。
-- **R5**:Query 扩写放检索侧(refund_subflow 内 policy_search 节点做):
+- **R5**:Query 扩写放检索侧(policy_search 节点做):
   一次 LLM 调用输出 {queries: [...]},上限 3 条(含原查询);多查询各跑
   hybrid_search,按 chunk_id 去重合并,max_score 取合并结果最高 rerank 分。
   LLM 异常/JSON 非法 → 单查询降级(rewritten_query 继续),不抛。
-- **R6**:退款子流程 refund_subflow 三节点:order_inject(拿订单数据)→
+- **R6**:退款三节点(order_inject→policy_search→agent_refund):order_inject(拿订单数据)→
   policy_search(扩写检索政策条款)→ agent_refund(只把「这一单能不能退」
   +订单+政策交给主力 Agent)。售后(after_sales)复用同一子流程,区别只在
   policy_search 检索的是售后条款。
 - **R7**:order_inject 订单号来源优先级:① 用户点选回填(resume_order)②
-  resolved_query 正则提取(SO 开头或 4–12 位数字);提取不到 →
-  needs_order_select=True、发 order_select 帧、本轮结束(assistant 引导
-  话术 + 不产 response_messages 之外的多余内容)。**模型不猜订单号**。
+  resolved_query 正则提取(收紧规则见 §6.4——SO\d{8,} 或 6–12 位纯数字
+  且排除年份/价格/数量语境,防撞「2025年」「59元」「2包」误判成订单号);
+  提取不到 → needs_order_select=True、发 order_select 帧、本轮结束
+  (assistant 引导话术 + response_messages)。**模型不猜订单号**。
 - **R8**:resume 协议:/chat 请求体加 resume_intent(refund/after_sales)、
   resume_order(订单号)、resume_query(原问题原文,前端从历史取);
-  START 条件边:resume_intent ∈ {refund, after_sales} → 直达 refund_subflow,
-  否则 → coref。refund_subflow 全程用 resume_query 作上下文,不重跑 coref/intent。
+  START 条件边:resume_intent ∈ {refund, after_sales} → 直达 order_inject,
+  否则 → coref。退款流程全程用 resume_query 作上下文,不重跑 coref/intent。
 - **R9**:双层模型(仅意图识别):Settings 加 intent_model(可选,默认空)、
   intent_confidence_threshold(默认 0.7)。intent_model 空 → 单次调用(主模型)。
   配置后:主模型 ainvoke → 解析 → conf < 阈值 → intent_model 同 prompt
@@ -132,15 +133,18 @@ agent/检索再强也答非所问。
                        ┌──────────────────────────────────────────┐
                        │ resume_intent ∈ {refund, after_sales}    │
 START ─┬─ (否)───► coref ─► intent ─► route ─┬─ chitchat ──────────► logging ─► END
-       └─ (是)───► refund_subflow ──────────┤  complaint ─────────► logging ─► END
-                                            ├─ refund ─────────────► refund_subflow
-                                            │  after_sales ────────► refund_subflow
+       └─ (是)───► order_inject ────────────┤  complaint ─────────► logging ─► END
+                                            ├─ refund ─────────────► order_inject
+                                            │  after_sales ────────► order_inject
                                             ├─ knowledge ─► retrieval ─► gate ─┬─ 过 ─► agent
                                             │                                 └─ 弱 ─► logging
                                             └─ business/其他/fallback ─► agent ─► logging
 
-refund_subflow 内部(直线三节点):
-order_inject ─► policy_search ─► agent_refund ─►(汇入 logging)
+退款三节点扁平注册进主图(不嵌套编译子图——builder check 裁定:嵌套子图
+的 trace/帧传播依赖 LangGraph 版本行为,主图扁平注册则 trace 缓冲天然
+在主图 State、帧直接发,更稳),edge 用条件边:
+order_inject ─► policy_search ─► agent_refund ─► logging
+
 order_inject:
   resume_order 有 → query_order(resume_order) → refund_order
   无 + resolved_query 正则提取到 → query_order(提取号) → refund_order
@@ -159,8 +163,8 @@ agent_refund:
 |---|---|
 | 物流 / 订单 | business(Ch05 不变) |
 | 商品咨询 | knowledge(Ch05 不变) |
-| 退款退货 | refund(新)→ refund_subflow |
-| 售后 | after_sales(新)→ refund_subflow |
+| 退款退货 | refund(新)→ order_inject |
+| 售后 | after_sales(新)→ order_inject |
 | 投诉 | complaint |
 | 闲聊 | chitchat |
 | 其他 / None | fallback → agent(需求澄清留在 Agent) |
@@ -169,7 +173,7 @@ agent_refund:
 
 | 帧 | 节点 | 结构 |
 |---|---|---|
-| order_select | order_inject | {type, intent, orders:[{order_id,product,amount,status}]} |
+| order_select | order_inject | {type, route, orders:[{order_id,product,amount,status}]}——route=refund/after_sales,前端原样回传 resume_intent(R8) |
 | (其余 content/tool/citations/handoff/error/DONE 全不变) | | |
 
 ### 5.4 State schema 扩展(app/agent/state.py)
@@ -197,7 +201,9 @@ agent_refund:
   {"intent","confidence"};few-shot 边界样例(退款 vs 售后、投诉 vs 闲聊、
   物流 vs 订单、商品咨询 vs 闲聊、拿不准 → 其他);输出纪律「拿不准就归
   其他,别硬塞进业务意图」
-- 双层(R9):intent_model 配置时,主模型 conf < intent_confidence_threshold
+- 双层(R9,builder check 裁定:**解析失败不触发升级**——主模型输出连 JSON
+  都解析不了,是输出格式崩溃而非置信度低,重判大概率也崩,省一次调用):
+  intent_model 配置时,主模型 conf 解析成功 且 < intent_confidence_threshold
   → intent_model 同 prompt 二次 ainvoke,以重判为准;重判解析失败 → (None,None)
 - 解析容错沿用 parse_intent_response(Ch05),八类校验(七类 + 其他);
   解析成功但不在八类 → 归「其他」(比 None 语义更准);None(解析失败)
@@ -206,19 +212,39 @@ agent_refund:
 
 ### 6.3 route(纯代码,路由表扩展,§5.2)
 
-### 6.4 order_inject(新节点,refund_subflow 入口)
-- 订单号来源:resume_order(点选回填)优先,否则 resolved_query 正则提取
-  (SO\d+ 或 4–12 位数字);查到 → refund_order = query_order 解析结果
-- 提取不到 → needs_order_select=True;发 order_select 帧(候选 = 
+### 6.4 order_inject(新节点,退款路径入口)
+- resume 路径归一(builder check 裁定:resume 不重跑 coref/intent,
+  order_inject 负责把 resume 输入归一进图字段):
+  - resolved_query = resume_query or raw_message
+  - intent = refund→退款退货 / after_sales→售后(归一成标签,trace 与
+    policy_search 都用它)
+  - route = refund / after_sales
+- 订单号来源:resume_order(点选回填)优先,否则 resolved_query 正则提取。
+  提取规则(收紧,builder check 裁定):① `SO\d{8,}`;② 6–12 位纯数字,
+  且出现位置不在「元/块/包/件/年/号(非订单号语境)」紧邻词(防撞
+  「59元」「2025年」「2包」)——正则先行,命中后再用排除语境复核,
+  两者都过才采纳;提取到 → refund_order = query_order 解析结果(JSON)
+- 提取不到 → needs_order_select=True;发 order_select 帧(候选 =
   list_recent_orders(),R12);assistant 引导话术(「请选择要退款的订单」)
-  + response_messages(user + assistant);本轮经 logging 落库后结束
-  (普通对话出口语义,与 chitchat 同)
+  + response_messages(user + assistant);agent_text 设引导话术
+  (logging summary 的 final 取 agent_text,不会落到 FALLBACK,
+  builder check 裁定);本轮经 logging 落库后结束(普通对话出口语义,
+  与 chitchat 同)
 - trace:{mode: "resume"|"extracted"|"selector", order_id?}
 
 ### 6.5 policy_search(新节点,扩写检索)
-- 扩写:QUERY_EXPAND_PROMPT 输出 {queries:[...]},≤3 条(含原查询
-  rewritten_query);LLM 异常/解析失败 → 单查询降级
+- 政策类型选择(builder check 裁定:退款/售后区别由 intent 驱动——
+  order_inject 已把 resume_intent 归一成 intent 标签):
+  intent=退款退货 → 扩写 focus 退款政策条款(退款条件/时效/流程/例外);
+  intent=售后 → 扩写 focus 售后条款(保修/维修/质量问题处理)。
+  用 state["intent"] 判,不用 resume_intent 原值
+- 扩写输入:state["rewritten_query"] or resolved_query(resume 路径
+  order_inject 已归一 resolved_query;rewritten_query 在 resume 路径为
+  None,policy_search 读 resolved_query 兜底)
+- 扩写:QUERY_EXPAND_PROMPT 输出 {queries:[...]},≤3 条(含原查询);
+  LLM 异常/解析失败 → 单查询降级
 - 检索:各查询跑 hybrid_search(top_k=3, rerank_fn=rerank);
+  RetrievalUnavailable → 该查询跳过(空证据,不抛);
   合并去重:按 chunk_id 优先(id 次之),保留首次出现顺序;
   max_score = 合并结果最高 rerank 分(I3 修复口径:score_is_rrf 行不参与)
 - 空结果:原样继续(不闸、不拦截,agent_refund 直接拿空证据)
@@ -273,8 +299,8 @@ agent_refund:
  "resume_intent": "refund", "resume_order": "1001",
  "resume_query": "冻干鸡肉粒 1001 能不能退"}
 ```
-START 条件边:resume_intent ∈ {refund, after_sales} → 直达 refund_subflow;
-refund_subflow 用 resume_query 作上下文(不重跑 coref/intent)。
+START 条件边:resume_intent ∈ {refund, after_sales} → 直达 order_inject;
+退款流程用 resume_query 作上下文(不重跑 coref/intent)。
 
 **checkpointer 语义**:resume 请求与原请求同 thread_id(session_id),
 history 跨请求累积——resume 消息本身也会进 messages(用户点选动作),
@@ -321,8 +347,8 @@ intent_confidence_threshold: float = 0.7
 |---|---|---|
 | 1 | 物流→退款→物流多轮,每轮意图判对、指代补全对 | 标注评估集(真实端点,R15)+ 单测桩钉管线语义 |
 | 2 | 意图 JSON 稳定可解析,怪问题落「其他」 | 标注评估集(R15)+ 单测(桩返其他 → fallback→agent;parse 容错用例) |
-| 3 | 问「这个能退吗」→ 先补全指代、再走子流程拿订单和政策 | 单测 R16:trace 全链路 + refund_order/refund_policy 非空 |
-| 4 | 不带订单号问退款 → 浏览器弹出订单选择器,点选后走完 | 单测 R17:TestClient order_select 帧 + resume 走完子流程;前端人工演示 |
+| 3 | 问「这个能退吗」→ 先补全指代、再走子流程拿订单和政策 | 单测 R16:trace 全链路 + refund_order/refund_policy 非空。**测试桩口径**(builder check 裁定:conftest MILVUS 不可用,hybrid_search 真跑必空——单测内桩掉 nodes.hybrid_search 返假政策 chunk,非空断言成立;真实检索质量由评估集钉) |
+| 4 | 不带订单号问退款 → 浏览器弹出订单选择器,点选后走完 | 单测 R17:TestClient order_select 帧(含 3 单)+ resume 请求走完子流程(同样桩 hybrid_search);前端人工演示 |
 
 ## 13. 计划级预检(写计划前钉死的接口事实)
 
