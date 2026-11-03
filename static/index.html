@@ -151,10 +151,6 @@
   }
   .cite-pop .cp-path { display: block; font-size: 12px; color: #8a6a3c; margin-bottom: 6px; }
   .cite-pop .cp-q { display: block; font-weight: bold; margin-bottom: 4px; }
-  .refuse-tag {
-    display: inline-block; margin-top: 6px; font-size: 12px;
-    color: #a05b45; border: 2px dashed #a05b45; border-radius: 8px; padding: 2px 8px;
-  }
   /* 满意度反馈(纯前端,数据飞轮入口留 ch09) */
   .fb-row { display: flex; gap: 6px; margin-top: 6px; font-size: 13px; align-items: center; }
   .fb-btn {
@@ -165,6 +161,15 @@
   .fb-btn:disabled { cursor: not-allowed; opacity: .45; }
   .fb-btn.picked { background: #ffe6bd; opacity: 1; }
   .fb-done { font-size: 12px; color: #8a6a3c; }
+  /* Ch05 转人工/建工单双按钮:两个独立按钮,互不绑定 */
+  .handoff-row { display: flex; gap: 6px; margin-top: 6px; font-size: 13px; align-items: center; }
+  .handoff-btn {
+    font-family: inherit; font-size: 13px; line-height: 1;
+    padding: 3px 8px; cursor: pointer;
+    background: transparent; border: 1px solid #b98d54; border-radius: 6px;
+  }
+  .handoff-btn:disabled { cursor: not-allowed; opacity: .45; }
+  .handoff-note { font-size: 12px; color: #8a6a3c; }
 
 
   /* 工具轨迹小徽章:游戏按钮风小木牌 */
@@ -316,7 +321,7 @@ async function streamChat(message, onDelta, onTool, onFrame) {
           const obj = JSON.parse(payload);
           if (obj.type === "tool") onTool(obj.name);
           else if (obj.type === "citations") onFrame({ citations: obj.items });
-          else if (obj.type === "refuse") onFrame({ refuse: obj.reason });
+          else if (obj.type === "handoff") onFrame({ handoff: obj.options });
           else if (obj.type === "error") streamError = obj.message;  // 新错误帧
           else if (obj.error) streamError = obj.error;               // 兼容旧帧
           else if (obj.content) onDelta(obj.content);
@@ -373,6 +378,54 @@ function addFeedback(bubble) {
   bubble.appendChild(fb);
 }
 
+// Ch05:转人工/建工单双按钮——两个独立按钮互不绑定,点完即锁定该轮
+function renderHandoff(bubble, options) {
+  const row = document.createElement("span");
+  row.className = "handoff-row";
+  const make = (label, cls) => {
+    const btn = document.createElement("button");
+    btn.className = "handoff-btn";
+    btn.textContent = label;
+    btn.dataset.role = cls;
+    btn.addEventListener("click", async () => {
+      if (row.querySelector(".handoff-note")) return; // 本行已点过,锁住
+      row.querySelectorAll(".handoff-btn").forEach(b => b.disabled = true);
+      if (cls === "human") {
+        // 前端模拟:展示"已转接人工客服" + 客服小猫问候(不接真人系统)
+        const note = document.createElement("span");
+        note.className = "handoff-note";
+        note.textContent = "已转接人工客服";
+        row.appendChild(note);
+        addBubble("ai", "您好,我是客服小猫,请问有什么可以帮您的?");
+      } else {
+        // 建工单:弹确认框(默认描述 = 最近一轮用户消息,可编辑)→ POST /tickets
+        const lastUser = [...chatEl.querySelectorAll(".row.user .bubble")]
+          .at(-1)?.textContent?.trim() || "";
+        const desc = window.prompt("工单描述(可编辑):", lastUser || "用户建单请求");
+        if (desc === null) { // 取消:解锁,允许重试或改点另一个
+          row.querySelectorAll(".handoff-btn").forEach(b => b.disabled = false);
+          return;
+        }
+        const res = await fetch("/tickets", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ session_id: sessionId, description: desc,
+                                 ticket_type: "after_sales" }),
+        });
+        const body = await res.json();
+        const note = document.createElement("span");
+        note.className = "handoff-note";
+        note.textContent = "工单已创建:#" + body.ticket_no;
+        row.appendChild(note);
+      }
+    });
+    return btn;
+  };
+  if (options.includes("human")) row.appendChild(make("🧑💻 转人工", "human"));
+  if (options.includes("ticket")) row.appendChild(make("🎫 建工单", "ticket"));
+  bubble.appendChild(row);
+}
+
 form.addEventListener("submit", async (e) => {
   e.preventDefault();
   const message = input.value.trim();
@@ -397,7 +450,6 @@ form.addEventListener("submit", async (e) => {
 
   let full = "";
   let citeItems = null;
-  let refuseReason = null;
   try {
     const streamError = await streamChat(message, (delta) => {
       full += delta;
@@ -415,7 +467,7 @@ form.addEventListener("submit", async (e) => {
       chip.dataset.pending = "1";
     }, (frame) => {
       if (frame.citations) citeItems = frame.citations;
-      if (frame.refuse) refuseReason = frame.refuse;
+      if (frame.handoff) renderHandoff(bubble, frame.handoff);
     });
     cursor.remove();
     badgeRow.querySelectorAll(".tool-badge").forEach(c => {
@@ -429,12 +481,6 @@ form.addEventListener("submit", async (e) => {
       // SSE 分块落定后,按打字机节奏把整段重播一遍,更有"逐字蹦"的感觉;
       // 重播完渲染引用角标(有 citations 帧才渲染,避免无证据轮的 [n] 误可点)
       typeInto(textSpan, full, () => renderCitations(textSpan, full, citeItems));
-      if (refuseReason) {
-        const tag = document.createElement("span");
-        tag.className = "refuse-tag";
-        tag.textContent = "⚠️ 自评不足,该回答可能不可靠:" + refuseReason;
-        bubble.appendChild(tag);
-      }
       addFeedback(bubble);
     }
   } catch (err) {
