@@ -3,19 +3,23 @@
 用法:python evals/run_ch05_intent_eval.py
 前置:.env 配好真实可用端点;缺则优雅 SKIP(Ch03 先例,与 run_eval.py 同模式)。
 """
+import asyncio
 import json
+import sys
 from pathlib import Path
 
-from app.agent.nodes import parse_intent_response
-from app.core.config import Settings
-from app.core.llm import get_llm
-from app.prompts.intent import INTENT_PROMPT
-from langchain_core.messages import HumanMessage, SystemMessage
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from app.agent.nodes import parse_intent_response  # noqa: E402
+from app.core.config import Settings  # noqa: E402
+from app.core.llm import get_llm  # noqa: E402
+from app.prompts.intent import INTENT_PROMPT  # noqa: E402
+from langchain_core.messages import HumanMessage, SystemMessage  # noqa: E402
 
 SAMPLES = Path(__file__).parent / "ch05_intent_samples.json"
 
 
-def main() -> None:
+async def main() -> None:
     s = Settings()
     if not s.api_key:
         print("  [SKIP] 未配置 API key:意图评估需真实模型端点,配置后重跑。")
@@ -27,7 +31,7 @@ def main() -> None:
     total = correct = 0
     failures = []
     for item in samples:
-        resp = llm.ainvoke([
+        resp = await llm.ainvoke([
             SystemMessage(content=INTENT_PROMPT.format()),
             HumanMessage(content=item["query"]),
         ])
@@ -51,4 +55,6 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    import asyncio
+
+    asyncio.run(main())
