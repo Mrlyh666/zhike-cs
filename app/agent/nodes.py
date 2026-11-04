@@ -15,6 +15,7 @@ from app.db.session import SessionLocal
 from app.knowledge.reranker import rerank
 from app.knowledge.retriever import RetrievalUnavailable, hybrid_search
 from app.prompts.intent import INTENT_PROMPT
+from app.prompts.coref_prompt import CORE_PROMPT
 
 CHITCHAT_TEXT = "喵~我在喵帮忙,关于商品、订单、售后都可以问我哦!"
 FALLBACK_TEXT = "抱歉,这个问题我暂时处理不了,已为您记录,建议转人工客服"
@@ -69,11 +70,63 @@ def parse_intent_response(text: str) -> tuple[str | None, float | None]:
 
 
 async def coref_node(state) -> dict:
-    """指代消解(最简):原样透传(spec §6.1)。"""
+    """指代消解+改写合一(Ch06 T1 实装,spec §6.1)。
+
+    LLM 结合最近历史把本轮问题补全成不依赖上下文的完整问题,口语归一成
+    标准问法;LLM 异常/JSON 非法 → 降级原样透传(resolved=rewritten=raw)。
+    """
+    history = "\n".join(
+        f"用户:{m.content}" for m in (state.get("messages") or [])[-6:]
+    )
+    try:
+        resp = await get_llm().ainvoke([
+            SystemMessage(content=CORE_PROMPT.format(history=history)),
+            HumanMessage(content=state["raw_message"]),
+        ])
+        resolved, rewritten = parse_coref_response(resp.content or "")
+        if resolved:
+            return {
+                "resolved_query": resolved,
+                "rewritten_query": rewritten or resolved,
+                "trace": [_trace_row("coref", {
+                    "mode": "llm", "resolved_len": len(resolved),
+                    "rewritten": rewritten})],
+            }
+    except Exception:  # LLM 异常 → 降级透传,不阻塞下游
+        pass
     return {
         "resolved_query": state["raw_message"],
+        "rewritten_query": state["raw_message"],
         "trace": [_trace_row("coref", {"mode": "passthrough"})],
     }
+
+
+def parse_coref_response(text: str) -> tuple[str | None, str | None]:
+    """模型输出 → (resolved_query, rewritten_query) 容错解析。
+
+    剥 ```json 围栏、取首个 {...} 片段再 parse;resolved 空或畸形输出
+    一律归 (None, None) → 调用方降级透传。
+    """
+    if not text or not text.strip():
+        return None, None
+    body = text.strip()
+    if "```" in body:  # markdown 代码块包裹:取围栏内内容
+        body = body.split("```")[1] if body.count("```") >= 2 else body
+        body = body.strip()
+        if body.lower().startswith("json"):
+            body = body[4:].strip()
+    start, end = body.find("{"), body.rfind("}")
+    if start < 0 or end <= start:
+        return None, None
+    try:
+        data = json.loads(body[start:end + 1])
+    except (json.JSONDecodeError, ValueError):
+        return None, None
+    resolved = data.get("resolved_query")
+    if not resolved or not isinstance(resolved, str):
+        return None, None
+    rewritten = data.get("rewritten_query")
+    return resolved, (rewritten if rewritten else resolved)
 
 
 async def intent_node(state) -> dict:

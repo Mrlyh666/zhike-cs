@@ -8,7 +8,8 @@ from langchain_core.messages import BaseMessage
 class AgentState(TypedDict, total=False):
     conversation_id: int | None      # 会话行 id(chat.py 前置 ensure_conversation 注入,C8)
     raw_message: str                 # 本轮用户原文(输入)
-    resolved_query: str              # 指代消解后(本章=原文透传)
+    resolved_query: str              # 指代消解后(T1 前=原文透传)
+    rewritten_query: str | None      # 口语归一(T1 产出,resume 路径可能为 None)
     intent: str | None               # 七类之一;None=解析失败
     intent_confidence: float | None
     route: str | None                # chitchat/complaint/knowledge/business/fallback
