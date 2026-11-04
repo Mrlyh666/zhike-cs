@@ -16,6 +16,7 @@ from app.db.session import SessionLocal
 from app.knowledge.reranker import rerank
 from app.knowledge.retriever import RetrievalUnavailable, hybrid_search
 from app.prompts.coref_prompt import CORE_PROMPT
+from app.prompts.expand_prompt import QUERY_EXPAND_PROMPT
 from app.prompts.intent import INTENT_PROMPT
 
 CHITCHAT_TEXT = "喵~我在喵帮忙,关于商品、订单、售后都可以问我哦!"
@@ -28,6 +29,41 @@ _NUM_RE = re.compile(r"\b\d{4,12}\b")
 _EXCLUDE_NEIGHBORS = ("元", "块", "包", "件", "年", "月", "折", "券", "次")
 
 ORDER_GUIDE_TEXT = "请选择要退款的订单"
+
+
+async def policy_search_node(state) -> dict:
+    """政策条款检索(Ch06 T5 实装,spec §6.5):扩写 → 多查询检索 → 去重合并。
+
+    扩写失败 → 单查询降级(base 查询);RetrievalUnavailable/异常 → 该查询
+    跳过(空证据不抛);空结果原样继续(不闸,agent_refund 拿空证据)。
+    """
+    base = state.get("rewritten_query") or state.get("resolved_query") or state["raw_message"]
+    intent = state.get("intent")
+    try:
+        resp = await get_llm().ainvoke([
+            SystemMessage(content=QUERY_EXPAND_PROMPT.format(intent=intent or "退款退货")),
+            HumanMessage(content=base),
+        ])
+        queries = parse_expand_response(resp.content or "") or [base]
+    except Exception:
+        queries = [base]
+    hit_lists = []
+    for q in queries:
+        try:
+            hit_lists.append(hybrid_search(q, top_k=3, rerank_fn=rerank))
+        except RetrievalUnavailable:
+            continue
+        except Exception:
+            continue
+    merged = merge_hits(hit_lists)
+    max_score = max((float(h.get("score") or 0.0) for h in merged
+                     if not h.get("score_is_rrf")), default=None)
+    return {
+        "refund_policy": merged,
+        "expansion_queries": queries,
+        "trace": [_trace_row("policy_search", {
+            "queries": queries, "merged": len(merged), "max_score": max_score})],
+    }
 
 
 async def order_inject_node(state) -> dict:
@@ -99,6 +135,45 @@ def extract_order_id(query: str) -> str | None:
             continue
         return m.group(0)
     return None
+
+
+def parse_expand_response(text: str) -> list[str] | None:
+    """扩写输出解析:剥围栏/取 {...};queries 非空截前 3;失败 → None。"""
+    if not text or not text.strip():
+        return None
+    body = text.strip()
+    if "```" in body:  # markdown 代码块包裹:取围栏内内容
+        body = body.split("```")[1] if body.count("```") >= 2 else body
+        body = body.strip()
+        if body.lower().startswith("json"):
+            body = body[4:].strip()
+    start, end = body.find("{"), body.rfind("}")
+    if start < 0 or end <= start:
+        return None
+    try:
+        data = json.loads(body[start:end + 1])
+    except (json.JSONDecodeError, ValueError):
+        return None
+    queries = data.get("queries")
+    if not isinstance(queries, list) or not queries:
+        return None
+    return [str(q) for q in queries[:3]]
+
+
+def merge_hits(hit_lists: list[list[dict]]) -> list[dict]:
+    """多查询检索结果合并去重:chunk_id 优先(id 次之),保首次出现顺序。"""
+    seen: set = set()
+    merged: list[dict] = []
+    for hits in hit_lists:
+        for h in hits:
+            key = h.get("chunk_id")
+            if key is None:
+                key = ("id", h.get("id"))
+            if key in seen:
+                continue
+            seen.add(key)
+            merged.append(h)
+    return merged
 
 
 def parse_intent_response(text: str) -> tuple[str | None, float | None]:

@@ -71,3 +71,76 @@ async def test_order_inject_missing_order_emits_selector():
     assert out["agent_text"] == "请选择要退款的订单"
     assert [m.content for m in out["response_messages"]] == ["这个能退吗", "请选择要退款的订单"]
     assert out["trace"][0]["payload"]["mode"] == "selector"
+
+
+# ── T5: policy_search(扩写 + 多查询检索 + 去重合并)────────────────────
+from app.agent.nodes import merge_hits, parse_expand_response
+
+
+def test_merge_hits_dedup_by_chunk_id_preserves_order():
+    a = [{"chunk_id": 1, "id": 1, "score": 0.9}, {"chunk_id": 2, "id": 2, "score": 0.8}]
+    b = [{"chunk_id": 1, "id": 1, "score": 0.85}, {"chunk_id": 3, "id": 3, "score": 0.7}]
+    merged = merge_hits([a, b])
+    assert [h["chunk_id"] for h in merged] == [1, 2, 3]  # 重复保首次位置
+
+
+def test_merge_hits_fallback_id_when_no_chunk_id():
+    a = [{"id": 10, "score": 0.5}]
+    b = [{"id": 10, "score": 0.6}, {"id": 11, "score": 0.4}]
+    merged = merge_hits([a, b])
+    assert [h["id"] for h in merged] == [10, 11]
+
+
+def test_parse_expand_response():
+    assert parse_expand_response('{"queries": ["a", "b"]}') == ["a", "b"]
+    assert parse_expand_response('```json\n{"queries": ["a"]}\n```') == ["a"]
+    assert parse_expand_response("不是JSON") is None
+    assert parse_expand_response('{"queries": []}') is None
+    assert len(parse_expand_response('{"queries": ["a","b","c","d"]}')) == 3  # 截断
+
+
+@pytest.mark.asyncio
+async def test_policy_search_expand_and_merge(monkeypatch):
+    from app.agent import nodes
+    from langchain_core.messages import AIMessage
+
+    class _ExpandLLM:
+        async def ainvoke(self, messages, **kw):
+            return AIMessage(content='{"queries": ["订单1001退款政策", "订单1001退款条件 时效"]}')
+
+    def _fake_search(q, **k):
+        if q == "订单1001退款政策":
+            return [{"chunk_id": 11, "id": 11, "score": 0.9, "question": "q1", "answer": "a1"}]
+        return [{"chunk_id": 11, "id": 11, "score": 0.85, "question": "q1", "answer": "a1"},
+                {"chunk_id": 22, "id": 22, "score": 0.8, "question": "q2", "answer": "a2"}]
+
+    monkeypatch.setattr(nodes, "get_llm", lambda: _ExpandLLM())
+    monkeypatch.setattr(nodes, "hybrid_search", _fake_search)
+
+    from app.agent.nodes import policy_search_node
+    out = await policy_search_node({
+        "resolved_query": "订单 1001 能不能退", "intent": "退款退货",
+    })
+    assert [h["chunk_id"] for h in out["refund_policy"]] == [11, 22]
+    assert out["expansion_queries"] == ["订单1001退款政策", "订单1001退款条件 时效"]
+    assert out["trace"][0]["payload"]["merged"] == 2
+
+
+@pytest.mark.asyncio
+async def test_policy_search_llm_failure_single_query(monkeypatch):
+    from app.agent import nodes
+    from app.agent.nodes import policy_search_node
+
+    class _BrokenLLM:
+        async def ainvoke(self, messages, **kw):
+            raise RuntimeError("扩写端点炸")
+
+    monkeypatch.setattr(nodes, "get_llm", lambda: _BrokenLLM())
+    monkeypatch.setattr(nodes, "hybrid_search", lambda q, **k: [])
+
+    out = await policy_search_node({
+        "resolved_query": "订单 1001 能不能退", "intent": "退款退货",
+    })
+    # 单查询降级 + 空结果原样继续(不抛)
+    assert out["refund_policy"] == []
+    assert out["expansion_queries"] == ["订单 1001 能不能退"]
