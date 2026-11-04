@@ -7,7 +7,7 @@ import json
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
-from app.core.config import settings
+from app.core.config import Settings, should_escalate, settings
 from app.core.llm import get_llm
 from app.db.models import Message
 from app.db.pool import add_low_confidence_question
@@ -27,7 +27,7 @@ COMPLAINT_TEXT = (
 # 手/建单标记(拍板 ⑤:文本标记 → handoff 帧;C14:标记文本保留在原文)
 _HANDOFF_MARKERS = {"【转人工】": "human", "【建工单】": "ticket"}
 
-INTENT_LABELS = ["物流", "订单", "商品咨询", "退款退货", "售后", "投诉", "闲聊"]
+INTENT_LABELS = ["物流", "订单", "商品咨询", "退款退货", "售后", "投诉", "闲聊", "其他"]
 
 
 def _trace_row(node: str, payload: dict) -> dict:
@@ -59,13 +59,14 @@ def parse_intent_response(text: str) -> tuple[str | None, float | None]:
         data = json.loads(body[start:end + 1])
     except (json.JSONDecodeError, ValueError):
         return None, None
-    intent = data.get("intent")
-    if intent not in INTENT_LABELS:
-        return None, None
     try:
         conf = float(data.get("confidence", 0.0))
     except (TypeError, ValueError):
         conf = None
+    intent = data.get("intent")
+    if intent not in INTENT_LABELS:
+        # Ch06 T2:八类外归「其他」(比 None 语义更准);解析异常仍 None
+        return "其他", conf
     return intent, conf
 
 
@@ -129,17 +130,38 @@ def parse_coref_response(text: str) -> tuple[str | None, str | None]:
     return resolved, (rewritten if rewritten else resolved)
 
 
+def _build_intent_llm(s):
+    """intent_model 重判 LLM 构造(测试可桩此函数)。"""
+    from langchain_openai import ChatOpenAI
+    return ChatOpenAI(model=s.intent_model, base_url=s.base_url, api_key=s.api_key)
+
+
 async def intent_node(state) -> dict:
-    """意图识别(T3 实装):一次模型调用判七类,输出 JSON(C11)。"""
+    """意图识别(Ch06 T2 升级):八类 + 双层模型。
+
+    主模型 ainvoke → parse → should_escalate 且 intent_model 配置 →
+    intent_model 同 prompt 二次 ainvoke 重判,以重判为准(重判解析失败 →
+    (None, None) → fallback)。
+    """
+    s = Settings()
     resp = await get_llm().ainvoke([
         SystemMessage(content=INTENT_PROMPT.format()),
         HumanMessage(content=state["resolved_query"]),
     ])
     intent, conf = parse_intent_response(resp.content or "")
+    escalated = False
+    if should_escalate(conf, s.intent_confidence_threshold) and s.intent_model:
+        resp2 = await _build_intent_llm(s).ainvoke([
+            SystemMessage(content=INTENT_PROMPT.format()),
+            HumanMessage(content=state["resolved_query"]),
+        ])
+        intent2, conf2 = parse_intent_response(resp2.content or "")
+        intent, conf, escalated = intent2, conf2, True
     return {
         "intent": intent,
         "intent_confidence": conf,
-        "trace": [_trace_row("intent", {"intent": intent, "confidence": conf})],
+        "trace": [_trace_row("intent", {"intent": intent, "confidence": conf,
+                                        "escalated": escalated})],
     }
 
 

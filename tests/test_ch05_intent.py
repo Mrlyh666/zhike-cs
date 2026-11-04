@@ -20,9 +20,11 @@ def test_parse_json_with_prose_around():
     assert parse_intent_response(text)[0] == "投诉"
 
 
-def test_parse_unknown_intent_is_none():
+def test_parse_unknown_intent_becomes_other():
+    # Ch06 T2:八类外归「其他」(不再 None)
     intent, conf = parse_intent_response('{"intent": "天气", "confidence": 0.9}')
-    assert intent is None
+    assert intent == "其他"
+    assert conf == 0.9
 
 
 def test_parse_garbage_is_none():
