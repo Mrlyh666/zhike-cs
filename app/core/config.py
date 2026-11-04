@@ -26,7 +26,18 @@ class Settings(BaseSettings):
     max_agent_steps: int = 5
     max_agent_output_tokens: int = 800
 
+    # ── ch06 分流器增量 ──────────────────────────────────────
+    intent_model: str = ""  # 空=单次调用(主模型);非空=低置信度升级重判
+    intent_confidence_threshold: float = 0.7  # 升级阈值(< 语义,等于不升级)
+
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+
+def should_escalate(conf: float | None, threshold: float) -> bool:
+    """意图识别双层升级判定:解析失败(None)不升级;conf < 阈值才升级。"""
+    if conf is None:
+        return False
+    return conf < threshold
 
 
 settings = Settings()
