@@ -182,7 +182,7 @@ async def test_agent_text_persists_marker_in_messages(monkeypatch):
             yield _chunk("建议【建工单】处理")
 
     monkeypatch.setattr(nodes, "get_llm", lambda: MarkLLM(
-        '{"intent": "售后", "confidence": 0.9}'))
+        '{"intent": "订单", "confidence": 0.9}'))
     from app.agent.workflow import build_workflow
     g = build_workflow(checkpointer=InMemorySaver())
     out = await g.ainvoke({"raw_message": "怎么建工单", "conversation_id": None},

@@ -13,6 +13,9 @@ def test_route_next_all_exits():  # 分流写死,逐出口钉死
     assert route_next({"route": "knowledge"}) == "retrieval"
     assert route_next({"route": "business"}) == "agent"
     assert route_next({"route": "fallback"}) == "agent"
+    # Ch06 T6:退款/售后走确定性子流程
+    assert route_next({"route": "refund"}) == "order_inject"
+    assert route_next({"route": "after_sales"}) == "order_inject"
 
 
 @pytest.mark.asyncio

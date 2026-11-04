@@ -6,3 +6,6 @@ class ChatRequest(BaseModel):
     session_id: str | None = None
     client_id: str = ""
     message: str
+    resume_intent: str | None = None  # refund / after_sales
+    resume_order: str | None = None
+    resume_query: str | None = None

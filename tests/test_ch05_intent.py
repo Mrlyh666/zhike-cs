@@ -54,7 +54,7 @@ class StubLLM:
 @pytest.mark.asyncio
 @pytest.mark.parametrize("intent_text,route", [
     ('{"intent": "物流", "confidence": 0.9}', "business"),
-    ('{"intent": "退款退货", "confidence": 0.8}', "knowledge"),
+    ('{"intent": "退款退货", "confidence": 0.8}', "refund"),  # Ch06 T6:退款走确定性子流程
     ('{"intent": "投诉", "confidence": 1.0}', "complaint"),
     ('{"intent": "闲聊", "confidence": 0.7}', "chitchat"),
     ("坏输出", "fallback"),

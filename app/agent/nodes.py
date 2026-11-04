@@ -23,8 +23,10 @@ CHITCHAT_TEXT = "喵~我在喵帮忙,关于商品、订单、售后都可以问�
 FALLBACK_TEXT = "抱歉,这个问题我暂时处理不了,已为您记录,建议转人工客服"
 
 # 订单号提取正则(spec R7):SO\d{8,} 或 4-12 位纯数字
+# 数字边界用 (?<!\d)/(?!\d) 而非 \b——中文-数字连续(「订单1001」)在
+# Unicode 模式下 \b 不成立,会漏提取
 _SO_RE = re.compile(r"SO\d{8,}")
-_NUM_RE = re.compile(r"\b\d{4,12}\b")
+_NUM_RE = re.compile(r"(?<!\d)\d{4,12}(?!\d)")
 # 排除语境:数字紧邻这些词时是价格/年份/数量,不是订单号
 _EXCLUDE_NEIGHBORS = ("元", "块", "包", "件", "年", "月", "折", "券", "次")
 
@@ -63,6 +65,44 @@ async def policy_search_node(state) -> dict:
         "expansion_queries": queries,
         "trace": [_trace_row("policy_search", {
             "queries": queries, "merged": len(merged), "max_score": max_score})],
+    }
+
+
+async def agent_refund_node(state) -> dict:
+    """退款判断收口(Ch06 T6 实装,spec R11):只把「这一单能不能退」交给主力 Agent。
+
+    query 固定带订单数据(order_id/product/status)+政策条款证据;
+    _scan_handoff 扫描标记(Agent 说拿不准会带【转人工】)。
+    """
+    from langgraph.config import get_stream_writer
+
+    from app.agent.agent_loop import run_agent_loop
+    from app.tools.registry import TOOLS
+
+    order = state.get("refund_order") or {}
+    query = (f"订单 {order.get('order_id', '?')}(商品 {order.get('product', '?')})"
+             f"状态 {order.get('status', '?')},用户问:能不能退。请根据政策条款判断"
+             f"这一单能不能退,给出可否结论与操作指引")
+    text, steps, response_messages = await run_agent_loop(
+        llm=get_llm(),
+        tools=TOOLS,
+        history=state.get("messages") or [],
+        query=query,
+        evidence=state.get("refund_policy") or [],
+        writer=get_stream_writer(),
+        max_steps=settings.max_agent_steps,
+        max_output_tokens=settings.max_agent_output_tokens,
+        context_budget=settings.max_context_tokens,
+    )
+    handoff_options = _scan_handoff(text)
+    if handoff_options:
+        get_stream_writer()({"type": "handoff", "options": handoff_options})
+    return {
+        "agent_text": text,
+        "agent_steps": steps,
+        "response_messages": response_messages,
+        "handoff_options": handoff_options,
+        "trace": [_trace_row("agent_refund", {"steps": len(steps)})],
     }
 
 
@@ -304,11 +344,13 @@ async def intent_node(state) -> dict:
 
 
 async def route_node(state) -> dict:
-    """分流(纯代码,spec §5.3 路由表)。chitchat/complaint 产出话术,T2 不命中。"""
+    """分流(纯代码,spec §5.3 路由表 + Ch06 §5.2)。chitchat/complaint 产出话术。"""
     intent = state.get("intent")
     route = {
-        "物流": "business", "订单": "business", "售后": "business",
-        "商品咨询": "knowledge", "退款退货": "knowledge",
+        "物流": "business", "订单": "business",
+        "商品咨询": "knowledge",
+        "退款退货": "refund",  # Ch06:退款走确定性子流程
+        "售后": "after_sales",  # Ch06:售后走确定性子流程
         "投诉": "complaint", "闲聊": "chitchat",
     }.get(intent, "fallback")  # 未知/None → fallback(拍板 ④)
     out: dict = {"route": route}

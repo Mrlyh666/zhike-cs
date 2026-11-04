@@ -109,7 +109,10 @@ async def chat(req: ChatRequest, request: Request) -> StreamingResponse:
             graph = build_workflow(checkpointer)
 
             async for mode, part in graph.astream(
-                {"raw_message": req.message, "conversation_id": conversation_id},
+                {"raw_message": req.message, "conversation_id": conversation_id,
+                 "resume_intent": req.resume_intent,
+                 "resume_order": req.resume_order,
+                 "resume_query": req.resume_query},
                 {"configurable": {"thread_id": sid}},
                 stream_mode=["custom", "updates"],
             ):
