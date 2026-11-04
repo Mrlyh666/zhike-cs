@@ -14,6 +14,14 @@ class AgentState(TypedDict, total=False):
     intent_confidence: float | None
     route: str | None                # chitchat/complaint/knowledge/business/fallback
     fixed_response: str | None       # 闲聊/投诉固定话术(route 产出)
+    # ── Ch06 退款子流程 ────────────────────────────────────────────
+    resume_intent: str | None        # 前端回传:refund/after_sales(START 条件边用)
+    resume_order: str | None         # 前端回传:已选订单号
+    resume_query: str | None         # 前端回传:原问题原文
+    refund_order: dict | None        # 订单数据(order_inject 产出)
+    needs_order_select: bool | None  # 缺订单号等待选择(order_inject 产出)
+    refund_policy: list[dict] | None  # 政策条款证据(policy_search 产出)
+    expansion_queries: list[str] | None  # 扩写查询(policy_search 产出,trace 用)
     evidence: list[dict]             # 知识类检索命中(复用 hybrid_search 行结构)
     evidence_score: float | None     # 闸用:max(score)
     gate_passed: bool

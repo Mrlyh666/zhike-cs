@@ -1,9 +1,10 @@
-"""Ch05 七节点实现(T2 建骨架桩,T3/T4/T5 逐节点实装)。
+"""Ch05 七节点实现(T2 建骨架桩,T3/T4/T5 逐节点实装)+ Ch06 分流器扩展。
 
 节点职责(spec §6):每个节点返回 state 片段 + 缓冲一条 trace 行
 {"node","payload"};trace 由 logging 节点统一 flush 落库(C7)。
 """
 import json
+import re
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
@@ -14,11 +15,60 @@ from app.db.pool import add_low_confidence_question
 from app.db.session import SessionLocal
 from app.knowledge.reranker import rerank
 from app.knowledge.retriever import RetrievalUnavailable, hybrid_search
-from app.prompts.intent import INTENT_PROMPT
 from app.prompts.coref_prompt import CORE_PROMPT
+from app.prompts.intent import INTENT_PROMPT
 
 CHITCHAT_TEXT = "喵~我在喵帮忙,关于商品、订单、售后都可以问我哦!"
 FALLBACK_TEXT = "抱歉,这个问题我暂时处理不了,已为您记录,建议转人工客服"
+
+# 订单号提取正则(spec R7):SO\d{8,} 或 4-12 位纯数字
+_SO_RE = re.compile(r"SO\d{8,}")
+_NUM_RE = re.compile(r"\b\d{4,12}\b")
+# 排除语境:数字紧邻这些词时是价格/年份/数量,不是订单号
+_EXCLUDE_NEIGHBORS = ("元", "块", "包", "件", "年", "月", "折", "券", "次")
+
+ORDER_GUIDE_TEXT = "请选择要退款的订单"
+
+
+async def order_inject_node(state) -> dict:
+    """退款路径订单注入(Ch06 T4 实装,spec §6.4):
+
+    resume 路径归一(resolved_query/intent/route)→ 订单号来源
+    (resume_order 优先,否则正则提取)→ refund_order;缺号 →
+    needs_order_select + order_select 帧 + 引导话术本轮结束。
+    """
+    from langgraph.config import get_stream_writer
+
+    from app.tools.ecommerce import query_order, query_recent_orders
+
+    resolved = state.get("resume_query") or state.get("resolved_query") or state["raw_message"]
+    out: dict = {"resolved_query": resolved, "trace": []}
+    if state.get("resume_intent"):
+        out["route"] = state["resume_intent"]
+        out["intent"] = "退款退货" if state["resume_intent"] == "refund" else "售后"
+    order_id = state.get("resume_order") or extract_order_id(resolved)
+    mode = "resume" if state.get("resume_order") else "extracted"
+    if order_id:
+        out["refund_order"] = json.loads(query_order.invoke(order_id))
+        out["needs_order_select"] = False
+        out["trace"].append(_trace_row("order_inject", {"mode": mode, "order_id": order_id}))
+        return out
+    # 缺订单号:选择器
+    out["needs_order_select"] = True
+    out["refund_order"] = None
+    orders = query_recent_orders()
+    try:
+        get_stream_writer()({"type": "order_select",
+                             "route": out.get("route", "refund"), "orders": orders})
+    except Exception:
+        pass  # 节点级调用无图上下文时 writer 不可用,跳过发帧
+    out["agent_text"] = ORDER_GUIDE_TEXT
+    out["response_messages"] = [
+        HumanMessage(content=state["raw_message"]),
+        AIMessage(content=ORDER_GUIDE_TEXT),
+    ]
+    out["trace"].append(_trace_row("order_inject", {"mode": "selector", "orders": len(orders)}))
+    return out
 COMPLAINT_TEXT = (
     "非常抱歉给您带来不愉快的体验。您可以选择【转人工】让人工客服跟进,"
     "或【建工单】留下问题,我们会尽快处理。"
@@ -36,6 +86,19 @@ def _trace_row(node: str, payload: dict) -> dict:
 
 def _scan_handoff(text: str) -> list[str]:
     return [kind for marker, kind in _HANDOFF_MARKERS.items() if marker in text]
+
+
+def extract_order_id(query: str) -> str | None:
+    """订单号提取:SO\d{8,} 或 4-12 位纯数字且不紧邻价格/年份/数量语境。"""
+    m = _SO_RE.search(query)
+    if m:
+        return m.group(0)
+    for m in _NUM_RE.finditer(query):
+        window = query[max(0, m.start() - 1): m.end() + 1]
+        if any(w in window for w in _EXCLUDE_NEIGHBORS):
+            continue
+        return m.group(0)
+    return None
 
 
 def parse_intent_response(text: str) -> tuple[str | None, float | None]:

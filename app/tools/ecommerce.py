@@ -16,6 +16,18 @@ def _to_json(data: dict[str, Any]) -> str:
     return json.dumps(data, ensure_ascii=False)
 
 
+def query_recent_orders() -> list[dict]:
+    """当前会话最近订单(演示数据,固定 3 单含 1001)。
+
+    普通函数(非 @tool,不进 TOOLS)——供退款选择器候选订单(spec §6.4)。
+    """
+    return [
+        {"order_id": "1001", "product": "冻干鸡肉粒 100g", "amount": 59.9, "status": "已发货"},
+        {"order_id": "1002", "product": "猫条组合装 20支", "amount": 39.9, "status": "已签收"},
+        {"order_id": "1003", "product": "豆腐猫砂 6L", "amount": 29.9, "status": "已签收"},
+    ]
+
+
 @tool
 def query_order(order_id: str) -> str:
     """根据订单号查询订单信息(演示数据)。"""
