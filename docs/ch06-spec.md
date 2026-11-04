@@ -220,10 +220,11 @@ agent_refund:
     policy_search 都用它)
   - route = refund / after_sales
 - 订单号来源:resume_order(点选回填)优先,否则 resolved_query 正则提取。
-  提取规则(收紧,builder check 裁定):① `SO\d{8,}`;② 6–12 位纯数字,
-  且出现位置不在「元/块/包/件/年/号(非订单号语境)」紧邻词(防撞
-  「59元」「2025年」「2包」)——正则先行,命中后再用排除语境复核,
-  两者都过才采纳;提取到 → refund_order = query_order 解析结果(JSON)
+  提取规则(收紧,builder check 裁定):① `SO\d{8,}`;② 4–12 位纯数字,
+  且出现位置不紧邻「元/块/包/件/年/月/折/券/次」(防撞
+  「59元」「2025年」「2包」;长度下限 4 而非 6 是兼容演示单 1001)——
+  正则先行,命中后再用排除语境复核,两者都过才采纳;提取到 →
+  refund_order = query_order 解析结果(JSON)
 - 提取不到 → needs_order_select=True;发 order_select 帧(候选 =
   list_recent_orders(),R12);assistant 引导话术(「请选择要退款的订单」)
   + response_messages(user + assistant);agent_text 设引导话术
@@ -303,8 +304,10 @@ START 条件边:resume_intent ∈ {refund, after_sales} → 直达 order_inject;
 退款流程用 resume_query 作上下文(不重跑 coref/intent)。
 
 **checkpointer 语义**:resume 请求与原请求同 thread_id(session_id),
-history 跨请求累积——resume 消息本身也会进 messages(用户点选动作),
-子流程 agent_refund 的 history 含原问题 + 点选消息。
+history 跨请求累积。selector 轮 logging 已把「原问题 + 引导话术」落库,
+resume 轮 agent_refund 的 history 含前序对话;resume 消息本身(点选动作)
+作为本轮 raw_message 走图,agent_refund 的固定问法自带订单数据,不依赖
+点选动作原文进入模型上下文。
 
 ## 9. 前端配套(Vibe Coding 豁免流程,直接做)
 
