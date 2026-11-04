@@ -1,0 +1,12 @@
+[
+  {"history": ["买了冻干鸡肉粒 1001,已发货"], "message": "这个能退吗", "must_include": ["1001", "退"]},
+  {"history": [], "message": "猫条多少钱", "must_include": ["猫条", "钱"]},
+  {"history": ["买的猫粮还没发货"], "message": "什么时候到", "must_include": ["猫粮", "什么时候到"]},
+  {"history": ["昨天下单的冻干鸡肉粒"], "message": "能退吗", "must_include": ["冻干鸡肉粒", "退"]},
+  {"history": [], "message": "我的快递到哪了", "must_include": ["快递", "到哪"]},
+  {"history": ["换了个订单 SO20261001002"], "message": "物流还有多远", "must_include": ["SO20261001002", "物流"]},
+  {"history": ["猫砂 6L 那款"], "message": "有货吗", "must_include": ["猫砂", "货"]},
+  {"history": [], "message": "这个多少钱", "must_include": ["多少钱"]},
+  {"history": ["退款单已经申请了"], "message": "大概几天到账", "must_include": ["退款", "几天到账"]},
+  {"history": ["买了猫条组合装"], "message": "有货吗", "must_include": ["猫条组合装", "货"]}
+]
