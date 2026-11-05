@@ -1,7 +1,7 @@
 # AGENTS.md · mewhelp 项目指令
 
 ## 项目是什么
-"喵帮忙"电商智能客服的教学/求职项目。FastAPI + LangChain + LangGraph，四个端点：`GET /`（星露谷风聊天页）、`POST /chat`（SSE 逐 token 流式多轮对话 + 工具调用 + 图管线分流，含 resume 入参）、`POST /tickets`（建工单，C9 后端唯一建单入口）、`POST /extract`（售后结构化提取）。Ch01–Ch03：纯对话 → 五工具 Agent（query_order / query_product / query_logistics / query_faq / create_ticket，会话/工单落 MySQL）→ 向量检索（BGE-M3 + Milvus，MySQL 权威源 + Milvus 双写，另有对话挖知识 CLI）。Ch05：LangGraph 七节点 Workflow（coref→intent→route→retrieval/gate/agent→logging，checkpointer 跨轮持久化，trace 统一落库）。Ch06：分流器正式版（LLM 指代消解+改写合一、八类意图含「其他」+ 双层模型、退款退货/售后走确定性子流程 order_inject→policy_search→agent_refund、Query 扩写检索、槽位暂停-恢复、前端订单卡片+退款表单）。无鉴权。规格见 `docs/ch0X-spec.md`（X=01–06）。
+"喵帮忙"电商智能客服的教学/求职项目。FastAPI + LangChain + LangGraph，四个端点：`GET /`（星露谷风聊天页）、`POST /chat`（SSE 逐 token 流式多轮对话 + 工具调用 + 图管线分流，含 resume 入参）、`POST /tickets`（建工单，C9 后端唯一建单入口）、`POST /extract`（售后结构化提取）。Ch01–Ch03：纯对话 → 五工具 Agent（query_order / query_product / query_logistics / query_faq / create_ticket，会话/工单落 MySQL）→ 向量检索（BGE-M3 + Milvus，MySQL 权威源 + Milvus 双写，另有对话挖知识 CLI）。Ch05：LangGraph 七节点 Workflow（coref→intent→route→retrieval/gate/agent→logging，checkpointer 跨轮持久化，trace 统一落库）。Ch06：分流器正式版（LLM 指代消解+改写合一、八类意图含「其他」+ 双层模型、退款退货/售后走确定性子流程 order_inject→policy_search→agent_refund、Query 扩写检索、槽位暂停-恢复、前端订单卡片+退款表单）。Ch07：会话上下文管理（三层结构：层1原文/层2截短/层3异步梗概摘要，锚点 summary_upto/layer1_from 只挪 id 不搬数据，预算从模型窗口倒推 app/core/budget.py，摘要 asyncio 后台任务 uk_conv_seq 幂等，拼装顺序 system打头→层2→层1→用户句→梗概+证据，model_ctx/history_ctx 可观测日志，前端会话侧栏+两个只读接口）。无鉴权。规格见 `docs/ch0X-spec.md`（X=01–07）。
 
 ## 常用命令
 ```bash
@@ -55,7 +55,7 @@ Milvus 部署：仓库根 `docker-compose.milvus.yml`（standalone + embedded et
 - `README.md`：项目总览（章节结构/快速开始/CLI 演示/测试/架构边界/文档索引），面向人读。
 
 ## Git 约定
-每章开工先建独立分支（如 `feat/ch03-knowledge-rag`），任务粒度提交（Conventional Commits），收尾终审通过后 FF 合回 main；**分支保留作章节标记**（`ch01-pure-dialogue` / `ch02-tool-calling` / `feat/ch03-knowledge-rag` / `feat/ch04-hybrid-search` / `feat/ch05-workflow-agent` / `feat/ch06-router-refinement`）。远端 AtomGit：`https://atomgit.com/2601_95863559/mewhelp`（git 认证用 PAT，已存 Windows 凭据管理器，直接 push 即可）。
+每章开工先建独立分支（如 `feat/ch03-knowledge-rag`），任务粒度提交（Conventional Commits），收尾终审通过后 FF 合回 main；**分支保留作章节标记**（`ch01-pure-dialogue` / `ch02-tool-calling` / `feat/ch03-knowledge-rag` / `feat/ch04-hybrid-search` / `feat/ch05-workflow-agent` / `feat/ch06-router-refinement` / `feat/ch07-context-layers`）。远端 AtomGit：`https://atomgit.com/2601_95863559/mewhelp`（git 认证用 PAT，已存 Windows 凭据管理器，直接 push 即可）。
 
 ## 维护规则
 项目结构、构建/测试命令、架构边界、开发约定或本文件记录的其他事实发生变化时，必须在同一次改动中同步更新本文件：用当前事实替换过期表述，不逐次追加变更历史。本文件保留当前规则、命令、架构边界和非显然注意事项；详细事故复盘、性能对比、实验过程和已完成迁移记录放入 `docs/` 等有链接的文档，仅在任务相关时读取。不得为控制篇幅而丢弃用户已有规则或静默截断已有指令；如需迁移或删除已有长文件内容，先提出方案并取得用户明确同意。
