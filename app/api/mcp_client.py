@@ -1,28 +1,35 @@
 """Ch08 T5: MCP Client 生命周期管理(spec §9)。
 
 McpManager: 封装 MultiServerMCPClient,提供 discover/refresh 两个入口。
-- discover: 首次连接(服务启动时),连不上的 Server 优雅跳过
-- refresh: 全量替换(POST /api/tools/refresh),重建 Client 重读 .env
+- discover: 首次连接(服务启动时),连不上的 Server 优雅跳过,连完断开不泄漏
+- refresh: 全量替换(POST /api/tools/refresh),重连并把 .env 里的 URL 现读(修 M5:
+  旧实现读进程启动时定死的 settings 单例,refresh 不会换地址)
 """
 import logging
+from typing import Any
 
 from langchain_mcp_adapters.client import MultiServerMCPClient
-
-from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
 
-def _build_connections() -> dict:
-    """从 .env 构建连接配置;未配置的 Server 不加入(优雅跳过)。"""
-    connections = {}
-    if settings.mcp_logistics_url:
+def _build_connections() -> dict[str, Any]:
+    """从 .env 现读构建连接配置;未配置的 Server 不加入(优雅跳过)。
+
+    M5 修复: 每次现读 Settings()(pydantic-settings 逐次读 env),
+    让 refresh 之后改的 URL 真正生效。
+    """
+    from app.core.config import Settings
+
+    s = Settings()
+    connections: dict[str, Any] = {}
+    if s.mcp_logistics_url:
         connections["logistics"] = {
-            "url": settings.mcp_logistics_url, "transport": "http",
+            "url": s.mcp_logistics_url, "transport": "http",
         }
-    if settings.mcp_aftersales_url:
+    if s.mcp_aftersales_url:
         connections["aftersales"] = {
-            "url": settings.mcp_aftersales_url, "transport": "http",
+            "url": s.mcp_aftersales_url, "transport": "http",
         }
     return connections
 
@@ -54,13 +61,15 @@ class McpManager:
         return successful
 
     async def discover_and_register(self, registry) -> list[str]:
-        """首次连接 + 登记工具进 registry。返回成功 Server 名列表。"""
-        from langchain_core.tools import BaseTool
+        """首次连接 + 登记工具进 registry。返回成功 Server 名列表。
 
+        M5 修复: 连完 aclose 客户端(httpx session 不泄漏);
+        URL 每次重新构建(现读 .env,refresh 改地址真正生效)。
+        """
         successful = []
         for name, conn in self._servers.items():
+            client = MultiServerMCPClient({name: conn})
             try:
-                client = MultiServerMCPClient({name: conn})
                 tools = await client.get_tools(server_name=name)
                 if tools:
                     # 全量替换该 source 的条目
@@ -68,6 +77,11 @@ class McpManager:
                 successful.append(name)
             except Exception as exc:
                 logger.warning("MCP Server [%s] 连接失败(跳过): %s", name, exc)
+            finally:
+                try:
+                    await client.aclose()
+                except Exception:
+                    pass  # 关闭失败不影响登记结果
         return successful
 
     async def refresh(self, registry) -> list[str]:

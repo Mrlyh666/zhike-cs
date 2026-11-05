@@ -62,30 +62,50 @@ def _format_result(raw: str) -> str:
         return raw
 
 
-def _audit_log(
+async def _audit_log(
     tool_name: str, status: str, reason: str | None,
     payload: str | None, conversation_id: int | None, turn: int,
     duration_ms: int | None = None,
 ) -> None:
-    """审计落库 fail-open: 写失败只记 warning, 不阻塞工具执行。"""
-    try:
-        from app.db.models import ToolAuditLog
-        from app.db.session import SessionLocal
+    """审计落库 fail-open: 写失败只记 warning, 不阻塞工具执行。
 
-        with SessionLocal() as session:
-            session.add(ToolAuditLog(
-                conversation_id=conversation_id,
-                turn=turn,
-                tool_name=tool_name,
-                status=status,
-                reason=reason,
-                payload=payload,
-                duration_ms=duration_ms,
-            ))
-            session.commit()
+    M2 修复: 用 asyncio.to_thread 把同步 DB 写挪出事件循环, MySQL 不可达时
+    不阻塞其他并发请求; reason 截断 300 字符(列宽 String(300),
+    MySQL 严格模式超长抛 DataError 把整条审计弄丢)。
+    """
+    try:
+        text = _audit_row(
+            tool_name, status, reason, payload, conversation_id, turn, duration_ms
+        )
+        await asyncio.to_thread(_audit_insert, text)
     except Exception as exc:
         import logging
         logging.getLogger(__name__).warning("审计落库失败(不影响工具执行): %s", exc)
+
+
+def _audit_row(tool_name: str, status: str, reason: str | None,
+               payload: str | None, conversation_id: int | None,
+               turn: int, duration_ms: int | None) -> dict:
+    """组装审计行(保持字段不变);reason 截断到列宽。"""
+    return {
+        "conversation_id": conversation_id,
+        "turn": turn,
+        "tool_name": tool_name,
+        "status": status,
+        "reason": (reason or "")[:299] or None,
+        "payload": payload,
+        "duration_ms": duration_ms,
+    }
+
+
+def _audit_insert(row: dict) -> None:
+    """同步落库(在 to_thread 线程里跑);异常交给调用方 fail-open。"""
+    from app.db.models import ToolAuditLog
+    from app.db.session import SessionLocal
+
+    with SessionLocal() as session:
+        session.add(ToolAuditLog(**row))
+        session.commit()
 
 
 async def execute_tool(
@@ -108,16 +128,25 @@ async def execute_tool(
     name = entry.name
     start = time.monotonic()
 
+    # M1 修复:factory 工具用真实会话重绑(否则工厂闭包绑的是 conv 0,生产 FK 必挂)
+    if entry.is_factory and entry.factory and conversation_id is not None:
+        entry = ToolEntry(
+            tool=entry.factory(conversation_id), name=entry.name,
+            source=entry.source, permission=entry.permission,
+            timeout=entry.timeout, is_factory=entry.is_factory,
+            factory=entry.factory,
+        )
+
     # ① 参数校验
     schema_err = validate_tool_args(entry.tool, args)
     if schema_err is not None:
-        _audit_log(name, "schema_blocked", "参数不合法", json.dumps(args, ensure_ascii=False), conversation_id, turn)
+        await _audit_log(name, "schema_blocked", "参数不合法", json.dumps(args, ensure_ascii=False), conversation_id, turn)
         return schema_err, "invalid_params", 0
 
     # ② 权限判定
     if entry.permission == "write" and not allow_write:
         reason = "写操作需 allow_write=True 才放行"
-        _audit_log(name, "blocked", reason, json.dumps(args, ensure_ascii=False), conversation_id, turn)
+        await _audit_log(name, "blocked", reason, json.dumps(args, ensure_ascii=False), conversation_id, turn)
         return json.dumps(
             {"tool_error": f"{name}: 写操作需用户确认后才可执行"}, ensure_ascii=False
         ), "permission_denied", 0
@@ -149,12 +178,12 @@ async def execute_tool(
         # 全部尝试失败
         status = "timeout" if isinstance(last_exc, (TimeoutError, asyncio.TimeoutError)) else "error"
         text = _error_text(name, last_exc, status)
-        _audit_log(name, status, str(last_exc), json.dumps(args, ensure_ascii=False), conversation_id, turn, duration_ms)
+        await _audit_log(name, status, str(last_exc), json.dumps(args, ensure_ascii=False), conversation_id, turn, duration_ms)
         return text, status, retry_count
 
     # ⑤ 结果净化
     text = _format_result(raw_result)
 
     # ⑥ 审计落库
-    _audit_log(name, "ok", None, text[:500], conversation_id, turn, duration_ms)
+    await _audit_log(name, "ok", None, text[:500], conversation_id, turn, duration_ms)
     return text, "ok", retry_count

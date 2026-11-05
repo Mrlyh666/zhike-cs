@@ -77,7 +77,7 @@ async def agent_refund_node(state) -> dict:
     from langgraph.config import get_stream_writer
 
     from app.agent.agent_loop import run_agent_loop
-    from app.tools.registry import TOOLS
+    from app.tools.registry import TOOLS, get_global_registry, get_global_registry
 
     order = state.get("refund_order") or {}
     query = (f"订单 {order.get('order_id', '?')}(商品 {order.get('product', '?')})"
@@ -93,6 +93,7 @@ async def agent_refund_node(state) -> dict:
         max_steps=settings.max_agent_steps,
         max_output_tokens=settings.max_agent_output_tokens,
         context_budget=settings.max_context_tokens,
+        registry=get_global_registry(),  # H3: 经执行引擎
     )
     handoff_options = _scan_handoff(text)
     if handoff_options:
@@ -470,7 +471,7 @@ async def agent_node(state) -> dict:
     from langgraph.config import get_stream_writer
 
     from app.agent.agent_loop import run_agent_loop
-    from app.tools.registry import TOOLS
+    from app.tools.registry import TOOLS, get_global_registry
 
     # Ch07 验收2:分层渲染历史(层3丢/层2半压/层1原样+超预算挪锚点),
     # 匿名会话/DB 故障退回原样透传
@@ -503,6 +504,7 @@ async def agent_node(state) -> dict:
         context_budget=settings.max_context_tokens,
         summary_block=state.get("summary") or "",
         conv_id=conv_id,
+        registry=get_global_registry(),  # H3: 经执行引擎
     )
     handoff_options = _scan_handoff(text)  # C14:标记保留原文,选项另发帧
     w = get_stream_writer()
@@ -668,7 +670,6 @@ async def ticket_check_node(state) -> dict:
     import json as _json
 
     from langgraph.config import get_stream_writer
-    from langgraph.types import interrupt
 
     writer = get_stream_writer()
     query = state.get("resolved_query") or state.get("raw_message") or ""
@@ -688,9 +689,28 @@ async def ticket_check_node(state) -> dict:
     if not check.get("complete"):
         followup = check.get("followup", "请描述一下您遇到的问题")
         writer({"type": "content", "text": followup})
-        return {"agent_text": followup, "ticket_preview": None}
+        return {"agent_text": followup, "ticket_check_result": None}
 
-    # 信息齐:推 preview 帧 + interrupt 等前端确认
+    # 信息齐: 存 check 结果到 state(幂等:interrupt 恢复后不重跑 LLM)
+    return {"ticket_check_result": check}
+
+
+async def ticket_confirm_node(state) -> dict:
+    """H2: interrupt + 执行(confirm/cancel)。从 state 取 check 结果(不重跑 LLM)。"""
+    import json as _json
+
+    from langgraph.config import get_stream_writer
+    from langgraph.types import interrupt
+
+    writer = get_stream_writer()
+    conv_id = state.get("conversation_id")
+    check = state.get("ticket_check_result") or {}
+
+    # 幂等: 如果已经执行过(有 agent_text),直接返回
+    if state.get("agent_text"):
+        return {}
+
+    # 推 preview 帧 + interrupt
     preview = {
         "type": "ticket_preview",
         "ticket_type": check.get("ticket_type", "商品问题"),
@@ -699,14 +719,13 @@ async def ticket_check_node(state) -> dict:
     writer({"type": "ticket_preview",
             "ticket_type": preview["ticket_type"],
             "description": preview["description"]})
-    resume_val = interrupt(preview)  # 图暂停,恢复后拿到 {"action": "confirm"/"cancel"}
+    resume_val = interrupt(preview)
 
     action = (resume_val or {}).get("action", "cancel")
 
     if action == "confirm":
         # 执行 create_ticket(allow_write=True 放行)
         from app.tools.executor import ToolEntry, execute_tool
-        from app.tools.registry import ToolRegistry
         from app.tools.ticket import make_create_ticket_tool
 
         tool = make_create_ticket_tool(conv_id or 0)
@@ -718,7 +737,16 @@ async def ticket_check_node(state) -> dict:
              "ticket_type": check.get("ticket_type", "商品问题")},
             conversation_id=conv_id, allow_write=True, turn=0,
         )
-        # 从结果提取工单号
+        # H1 修复: 检查 status, 失败不假成功
+        if status != "ok":
+            err = ""
+            try:
+                err = _json.loads(result_text).get("tool_error", "")
+            except Exception:
+                pass
+            reply = f"建单失败: {err or status},请稍后重试或联系人工客服"
+            writer({"type": "content", "text": reply})
+            return {"agent_text": reply, "ticket_preview": None}
         try:
             data = _json.loads(result_text)
             ticket_no = data.get("ticket_no", "")
@@ -730,7 +758,7 @@ async def ticket_check_node(state) -> dict:
     else:
         # cancel: 审计 blocked
         from app.tools.executor import _audit_log
-        _audit_log("create_ticket", "blocked", "用户取消建单",
-                   _json.dumps(check, ensure_ascii=False), conv_id, 0)
+        await _audit_log("create_ticket", "blocked", "用户取消建单",
+                         _json.dumps(check, ensure_ascii=False), conv_id, 0)
         writer({"type": "content", "text": "已取消建单"})
         return {"agent_text": "已取消建单", "ticket_preview": None}

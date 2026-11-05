@@ -38,3 +38,4 @@ class AgentState(TypedDict, total=False):
     # ── Ch08 建单确认流 ──────────────────────────────────────
     resume_ticket: str | None        # 建单确认恢复锚(interrupt 恢复标记)
     ticket_preview: str | None       # 建单预览 JSON(前端卡片挂载)
+    ticket_check_result: dict | None # H2: LLM 核对结果存 state(interrupt 恢复后取,不重跑 LLM)

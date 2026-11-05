@@ -98,22 +98,47 @@ class ToolRegistry:
         return list(self._tools.values())
 
     def get_entry(self, name: str) -> "ToolEntry | None":
-        """按工具名查注册条目;未注册返回 None。"""
+        """按工具名查注册条目;未注册返回 None。
+
+        timeout 沿用旧 _TOOL_TIMEOUTS 覆盖表(query_faq 管线含 LLM 改写+embed+
+        Milvus+rerank,实测 ~36s,默认 10s 必超时,H3 连带修复)。
+        """
         from app.tools.executor import ToolEntry
 
+        timeout = _timeout_for(self._tools[name]) if name in self._tools else 10.0
         if name in self._tools:
             return ToolEntry(
                 tool=self._tools[name], name=name,
                 source=self._sources[name], permission="read",
+                timeout=timeout,
             )
         if name in self._factories:
             return ToolEntry(
                 tool=self._factories[name](None),
                 name=name, source=self._sources[name], permission="write",
-                is_factory=True, factory=self._factories[name],
+                timeout=timeout, is_factory=True, factory=self._factories[name],
             )
         return None
 
     def get_create_ticket(self, conv_id: int | None = None):
+        """写工具专用取法:拿绑定了指定会话的实例(旧调用点兼容)。"""
         factory = self._factories.get("create_ticket")
         return factory(conv_id) if factory else None
+
+
+# ── H3: 全局 registry 单例(lifespan 初始化,节点函数无 Request 也能拿) ──
+_global_registry: ToolRegistry | None = None
+
+
+def init_global_registry(reg: ToolRegistry) -> None:
+    """lifespan 里调用,初始化全局 registry。"""
+    global _global_registry
+    _global_registry = reg
+
+
+def get_global_registry() -> ToolRegistry:
+    """节点函数/执行引擎取全局 registry;未初始化时返回空 registry(fail-safe)。"""
+    global _global_registry
+    if _global_registry is None:
+        _global_registry = ToolRegistry()
+    return _global_registry

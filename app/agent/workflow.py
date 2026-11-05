@@ -49,8 +49,13 @@ def gate_next(state: AgentState) -> str:
     return "agent" if state.get("gate_passed") else "logging"
 
 
+def ticket_check_next(state: AgentState) -> str:
+    """ticket_check 条件边:信息齐(ticket_check_result 非空)→ticket_confirm;缺→logging。"""
+    return "ticket_confirm" if state.get("ticket_check_result") else "logging"
+
+
 def build_workflow(checkpointer):
-    """组装图(Ch05 七节点 + Ch06 退款三节点);checkpointer 由调用方注入
+    """组装图(Ch05 七节点 + Ch06 退款三节点 + Ch08 建单两节点);checkpointer 由调用方注入
     (生产 AsyncSqliteSaver/测试 InMemorySaver)。"""
     builder = StateGraph(AgentState)
     builder.add_node("coref", nodes.coref_node)
@@ -62,7 +67,8 @@ def build_workflow(checkpointer):
     builder.add_node("order_inject", nodes.order_inject_node)
     builder.add_node("policy_search", nodes.policy_search_node)
     builder.add_node("agent_refund", nodes.agent_refund_node)
-    builder.add_node("ticket_check", nodes.ticket_check_node)  # Ch08
+    builder.add_node("ticket_check", nodes.ticket_check_node)  # Ch08: LLM 核对
+    builder.add_node("ticket_confirm", nodes.ticket_confirm_node)  # Ch08: interrupt + 执行
     builder.add_node("logging", nodes.logging_node)
 
     builder.add_conditional_edges(START, start_next)
@@ -74,7 +80,8 @@ def build_workflow(checkpointer):
     builder.add_conditional_edges("order_inject", order_inject_next)
     builder.add_edge("policy_search", "agent_refund")
     builder.add_edge("agent_refund", "logging")
-    builder.add_edge("ticket_check", "logging")  # Ch08
+    builder.add_conditional_edges("ticket_check", ticket_check_next)  # Ch08
+    builder.add_edge("ticket_confirm", "logging")  # Ch08
     builder.add_edge("agent", "logging")
     builder.add_edge("logging", END)
     return builder.compile(checkpointer=checkpointer)

@@ -19,7 +19,7 @@ async def lifespan(app: FastAPI):
     from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
     # Ch08: 注册中心 + MCP 动态发现
-    from app.tools.registry import ToolRegistry
+    from app.tools.registry import ToolRegistry, init_global_registry
     from app.tools.ecommerce import query_order, query_product, query_logistics
     from app.tools.faq import query_faq
     from app.tools.ticket import make_create_ticket_tool
@@ -31,6 +31,7 @@ async def lifespan(app: FastAPI):
         "create_ticket", lambda cid: make_create_ticket_tool(cid or 0), source="builtin"
     )
     app.state.registry = registry
+    init_global_registry(registry)  # H3: 节点函数无 Request,用全局单例
 
     # MCP 动态发现(连不上的 Server 优雅跳过)
     from app.api.mcp_client import McpManager

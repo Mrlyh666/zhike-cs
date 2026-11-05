@@ -563,9 +563,14 @@ function renderTicketPreview(bubble, preview) {
     const ts = document.createElement("span");
     b.appendChild(ts);
     let txt = "";
-    await streamChat("", (d) => { txt += d; ts.textContent = txt; chatEl.scrollTop = chatEl.scrollHeight; },
-      () => {}, (f) => { if (f.ticketPreview) renderTicketPreview(b, f.ticketPreview); }, { ticket: "confirm" });
-    if (!txt.trim()) ts.textContent = "已提交，处理中…";
+    try {
+      txt = await streamChat("", (d) => { txt += d; ts.textContent = txt; chatEl.scrollTop = chatEl.scrollHeight; },
+        () => {}, (f) => { if (f.ticketPreview) renderTicketPreview(b, f.ticketPreview); }, { ticket: "confirm" });
+      if (!txt.trim()) ts.textContent = "已提交，处理中…";
+    } catch (e) {
+      b.classList.add("error-bubble");
+      ts.textContent = "提交失败:" + e.message;
+    }
   });
   card.querySelector(".tp-cancel").addEventListener("click", async () => {
     card.querySelectorAll(".tp-btn").forEach(b => b.disabled = true);
@@ -574,9 +579,14 @@ function renderTicketPreview(bubble, preview) {
     const ts = document.createElement("span");
     b.appendChild(ts);
     let txt = "";
-    await streamChat("", (d) => { txt += d; ts.textContent = txt; chatEl.scrollTop = chatEl.scrollHeight; },
-      () => {}, (f) => { if (f.ticketPreview) renderTicketPreview(b, f.ticketPreview); }, { ticket: "cancel" });
-    if (!txt.trim()) ts.textContent = "已取消";
+    try {
+      txt = await streamChat("", (d) => { txt += d; ts.textContent = txt; chatEl.scrollTop = chatEl.scrollHeight; },
+        () => {}, (f) => { if (f.ticketPreview) renderTicketPreview(b, f.ticketPreview); }, { ticket: "cancel" });
+      if (!txt.trim()) ts.textContent = "已取消";
+    } catch (e) {
+      b.classList.add("error-bubble");
+      ts.textContent = "操作失败:" + e.message;
+    }
   });
 }
 
