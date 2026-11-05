@@ -50,6 +50,7 @@ class Message(Base):
     content: Mapped[str] = mapped_column(Text)
     tool_calls: Mapped[list | None] = mapped_column(JSON, nullable=True)
     tool_call_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    summary: Mapped[str | None] = mapped_column(Text, nullable=True)  # Ch07 摘要覆盖标记
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
 
@@ -121,3 +122,21 @@ class ConversationTrace(Base):
     payload: Mapped[str | None] = mapped_column(Text, nullable=True)
     duration_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class ConversationSummary(Base):
+    """Ch07 分层摘要表:一段一行,只追加,压完的段不再回炉重压。
+
+    layer1_from_msg_id 是摘要覆盖边界:此 id 之前的消息已进摘要;
+    summary_upto_msg_id 是摘要覆盖到哪条消息 id;
+    seq 是第几段摘要,从 1 开始。
+    """
+    __tablename__ = "conversation_summaries"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    conversation_id: Mapped[int] = mapped_column(ForeignKey("conversations.id"))
+    layer1_from_msg_id: Mapped[int] = mapped_column(BigInteger)
+    summary_upto_msg_id: Mapped[int] = mapped_column(BigInteger)
+    summary: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    seq: Mapped[int] = mapped_column(Integer, default=1)

@@ -31,3 +31,7 @@ class AgentState(TypedDict, total=False):
     handoff_options: list[str]       # ["human","ticket"] 子集,handoff 帧用
     messages: Annotated[list[BaseMessage], add]  # 历史(C10),checkpointer 持久化
     trace: Annotated[list[dict], add]           # 节点轨迹缓冲,logging 统一 flush 落库(C7)
+    # ── Ch07 上下文分层 ──────────────────────────────────────
+    summary: str | None              # 最近一段梗概(渲染时挂载)
+    summary_upto: int | None         # 摘要覆盖到哪条消息 id(锚点)
+    layer1_from: int | None          # 层1起点消息 id(锚点)
