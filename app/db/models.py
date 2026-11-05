@@ -124,6 +124,25 @@ class ConversationTrace(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
 
+class ToolAuditLog(Base):
+    """Ch08 工具审计日志(spec §9.3):引擎每次拦截/执行落一条,验收机器可查。
+
+    status: ok / blocked / error / schema_blocked / timeout
+    payload 存关键出入参 JSON(text 列),fail-open: 审计写失败不阻塞对话。
+    """
+
+    __tablename__ = "tool_audit_logs"
+
+    id: Mapped[int] = mapped_column(_BIGINT, primary_key=True, autoincrement=True)
+    conversation_id: Mapped[int | None] = mapped_column(_BIGINT, nullable=True)
+    turn: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    tool_name: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(24))
+    reason: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    payload: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
 class ConversationSummary(Base):
     """Ch07 分层摘要表:一段一行,只追加,压完的段不再回炉重压。
 
@@ -131,6 +150,7 @@ class ConversationSummary(Base):
     summary_upto_msg_id 是摘要覆盖到哪条消息 id;
     seq 是第几段摘要,从 1 开始。
     """
+
     __tablename__ = "conversation_summaries"
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)

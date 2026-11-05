@@ -35,3 +35,6 @@ class AgentState(TypedDict, total=False):
     summary: str | None              # 最近一段梗概(渲染时挂载)
     summary_upto: int | None         # 摘要覆盖到哪条消息 id(锚点)
     layer1_from: int | None          # 层1起点消息 id(锚点)
+    # ── Ch08 建单确认流 ──────────────────────────────────────
+    resume_ticket: str | None        # 建单确认恢复锚(interrupt 恢复标记)
+    ticket_preview: str | None       # 建单预览 JSON(前端卡片挂载)
