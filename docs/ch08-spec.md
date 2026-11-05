@@ -214,3 +214,14 @@ CREATE TABLE IF NOT EXISTS tool_audit_logs (
 - **/chat 入参**:请求体加 `resume_ticket: str | None`(confirm/cancel),与既有 resume_* 并列
 - **MCP 连接放 lifespan**:Client 实例挂 app.state;/api/tools/refresh 复用同一 Client 重新 get_tools
 - **中文 token 折算、json 不转义等既有约定沿用**
+
+## 13. builder check 裁定(2026-11-05,8 问全裁定)
+
+1. **进确认流的路径 = 确定性分支**:intent 分流加「建工单」类 → route="ticket" 确定性进入 ticket 确认子流程(与 Ch06 退款三节点同构);模型 ReAct 清单**始终不绑 create_ticket**,普通循环调它没有入口——「模型无路可绕」由构造保证,不靠拦截。「Agent 核对/追问」由子流程内的 LLM 核对节点完成(信息缺 → 生成追问文本,循环;齐 → interrupt)
+2. **确认凭据 = execute_tool 的 `allow_write: bool = False` 参数**:普通路径 False;ticket_confirm_node 在 interrupt 恢复且 resume_ticket=="confirm" 时传 True——凭据在图代码里,模型上下文不含它。create_ticket 的会话耦合:registry 登记时以 factory 形式登记(`factory(conversation_id) -> BaseTool`),execute_tool 执行时注入 conversation_id
+3. **resume 协议 = Command(resume=...) + 同 thread_id**:`/chat` 分支——resume_ticket 非空时 `astream(Command(resume={"action": "confirm"|"cancel"}), thread_id)`,message 改可空;start_next 加 guard(resume_ticket 存在 → 不进 coref/intent);SSE 推恢复后的建单结果;resume 轮 logging 只落建单结果消息,不重复落原消息
+4. **"不改核心代码"的边界**:验收 1 指新增工具不改 registry/agent_loop/chat 等框架文件;agent_loop 改从 registry 取工具本就是本章工作。**refresh 语义 = 全量替换**(drop 全部 mcp:* 条目再 register)——避免 Server 侧改定义后 stale
+5. **MCP Client 生命周期**:refresh 时 aclose 旧 Client 重建并重读 .env(Server 重启后旧会话已死,重建才保验收 3 成立)
+6. **重试 2 次 = 共 3 次尝试**(对齐验收 6 retry_count=2);瞬时故障判定 = TimeoutError + httpx/aiohttp 连接类异常,未知异常保守按瞬时重试;not_found/业务空结果不重试
+7. **not_found 约定**:内置工具统一补 `{"found": false}` 结构(本章允许改 Ch02 工具文件);MCP 空结果启发式:None/空 dict/空 list → not_found
+8. **测试策略**:沿用仓库约定——图级用例桩 LLM(test_ch05 模式,需要在 agent_node 留 LLM 注入点);验收 4 拆「图机制桩测」+「前端人工演示」;验收 2/3 的 MCP 真进程用例标注为需要起 Server 的集成测试,桩环境跳过
