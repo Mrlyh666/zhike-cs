@@ -15,6 +15,7 @@ from langchain_core.messages import (
 )
 
 from app.context.session import trim_to_budget
+from app.tools.executor import ToolEntry, execute_tool
 from app.tools.registry import run_tool
 
 FALLBACK_TEXT = "抱歉,这个问题我暂时处理不了,已为您记录,建议转人工客服"
@@ -77,6 +78,7 @@ async def run_agent_loop(
     evidence: list[dict], writer, max_steps: int,
     max_output_tokens: int, context_budget: int,
     summary_block: str = "", conv_id: int | None = None,
+    registry=None,
 ) -> tuple[str, list[dict], list]:
     """主力 Agent ReAct 子循环。返回 (最终文本, agent_steps, response_messages)。
 
@@ -132,12 +134,23 @@ async def run_agent_loop(
             AIMessage(content=step_text, tool_calls=tool_calls)
         )
         for tc in tool_calls:
-            tool = next((t for t in tools if t.name == tc["name"]), None)
-            if tool is None:
-                result = '{"tool_error": "未知工具"}'
+            if registry is not None:
+                # Ch08: 经执行引擎(校验→权限→超时→重试→审计)
+                entry = registry.get_entry(tc["name"])
+                if entry is None:
+                    result = '{"tool_error": "未知工具"}'
+                else:
+                    writer({"type": "tool", "name": tc["name"], "args": tc["args"]})
+                    result, _status, _retries = await execute_tool(
+                        entry, tc["args"], conversation_id=conv_id, turn=_
+                    )
             else:
-                writer({"type": "tool", "name": tc["name"], "args": tc["args"]})
-                result = await run_tool(tool, tc["args"])
+                tool = next((t for t in tools if t.name == tc["name"]), None)
+                if tool is None:
+                    result = '{"tool_error": "未知工具"}'
+                else:
+                    writer({"type": "tool", "name": tc["name"], "args": tc["args"]})
+                    result = await run_tool(tool, tc["args"])
             messages.append(ToolMessage(content=result, tool_call_id=tc["id"]))
             response_messages.append(
                 ToolMessage(content=result, tool_call_id=tc["id"])

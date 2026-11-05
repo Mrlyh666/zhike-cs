@@ -97,6 +97,23 @@ class ToolRegistry:
     def as_list(self) -> list[BaseTool]:
         return list(self._tools.values())
 
+    def get_entry(self, name: str) -> "ToolEntry | None":
+        """按工具名查注册条目;未注册返回 None。"""
+        from app.tools.executor import ToolEntry
+
+        if name in self._tools:
+            return ToolEntry(
+                tool=self._tools[name], name=name,
+                source=self._sources[name], permission="read",
+            )
+        if name in self._factories:
+            return ToolEntry(
+                tool=self._factories[name](None),
+                name=name, source=self._sources[name], permission="write",
+                is_factory=True, factory=self._factories[name],
+            )
+        return None
+
     def get_create_ticket(self, conv_id: int | None = None):
         factory = self._factories.get("create_ticket")
         return factory(conv_id) if factory else None
