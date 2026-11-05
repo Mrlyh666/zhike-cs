@@ -171,6 +171,21 @@
   }
   .handoff-btn:disabled { cursor: not-allowed; opacity: .45; }
   .handoff-note { font-size: 12px; color: #8a6a3c; }
+  .ticket-preview-card {
+    margin-top: 8px; padding: 12px; border: 1.5px solid #d4a853;
+    border-radius: 10px; background: #fffaf0; max-width: 320px;
+  }
+  .tp-title { font-weight: 700; font-size: 14px; margin-bottom: 8px; color: #6b4c1e; }
+  .tp-row { font-size: 13px; margin: 4px 0; }
+  .tp-label { color: #8a6a3c; font-weight: 600; margin-right: 4px; }
+  .tp-actions { display: flex; gap: 8px; margin-top: 10px; }
+  .tp-btn {
+    padding: 6px 14px; border: none; border-radius: 6px; font-size: 13px;
+    cursor: pointer; font-weight: 600; transition: opacity .15s;
+  }
+  .tp-btn:disabled { cursor: not-allowed; opacity: .5; }
+  .tp-confirm { background: #4a7c59; color: #fff; }
+  .tp-cancel { background: #c0392b; color: #fff; }
 
 
   /* 工具轨迹小徽章:游戏按钮风小木牌 */
@@ -389,6 +404,7 @@ async function streamChat(message, onDelta, onTool, onFrame, resumeData) {
     body.resume_intent = resumeData.intent;
     body.resume_order = resumeData.order;
     body.resume_query = resumeData.query;
+    body.resume_ticket = resumeData.ticket;  // Ch08: 建单确认
   }
   const resp = await fetch("/chat", {
     method: "POST",
@@ -420,6 +436,7 @@ async function streamChat(message, onDelta, onTool, onFrame, resumeData) {
           else if (obj.type === "citations") onFrame({ citations: obj.items });
           else if (obj.type === "handoff") onFrame({ handoff: obj.options });
           else if (obj.type === "order_select") onFrame({ orderSelect: obj });  // Ch06:退款选择器帧
+          else if (obj.type === "ticket_preview") onFrame({ ticketPreview: obj });  // Ch08:建单预览卡片
           else if (obj.type === "error") streamError = obj.message;  // 新错误帧
           else if (obj.type === "content") onDelta(obj.text);          // Ch05:type=content 帧(旧:裸 content 键)
           else if (obj.content) onDelta(obj.content);                  // 兼容旧帧
@@ -522,6 +539,45 @@ function renderHandoff(bubble, options) {
   if (options.includes("human")) row.appendChild(make("🧑💻 转人工", "human"));
   if (options.includes("ticket")) row.appendChild(make("🎫 建工单", "ticket"));
   bubble.appendChild(row);
+}
+
+// Ch08:建单预览卡片——工单类型+问题描述+确认/取消两按钮
+function renderTicketPreview(bubble, preview) {
+  const card = document.createElement("div");
+  card.className = "ticket-preview-card";
+  card.innerHTML =
+    `<div class="tp-title">📋 工单预览</div>` +
+    `<div class="tp-row"><span class="tp-label">类型:</span><span>${esc(preview.ticket_type || "商品问题")}</span></div>` +
+    `<div class="tp-row"><span class="tp-label">描述:</span><span>${esc(preview.description || "")}</span></div>` +
+    `<div class="tp-actions">` +
+      `<button class="tp-btn tp-confirm">✅ 确认提交</button>` +
+      `<button class="tp-btn tp-cancel">❌ 取消</button>` +
+    `</div>`;
+  bubble.appendChild(card);
+  chatEl.scrollTop = chatEl.scrollHeight;
+
+  card.querySelector(".tp-confirm").addEventListener("click", async () => {
+    card.querySelectorAll(".tp-btn").forEach(b => b.disabled = true);
+    card.querySelector(".tp-confirm").textContent = "已提交";
+    const b = addBubble("ai", "");
+    const ts = document.createElement("span");
+    b.appendChild(ts);
+    let txt = "";
+    await streamChat("", (d) => { txt += d; ts.textContent = txt; chatEl.scrollTop = chatEl.scrollHeight; },
+      () => {}, (f) => { if (f.ticketPreview) renderTicketPreview(b, f.ticketPreview); }, { ticket: "confirm" });
+    if (!txt.trim()) ts.textContent = "已提交，处理中…";
+  });
+  card.querySelector(".tp-cancel").addEventListener("click", async () => {
+    card.querySelectorAll(".tp-btn").forEach(b => b.disabled = true);
+    card.querySelector(".tp-cancel").textContent = "已取消";
+    const b = addBubble("ai", "");
+    const ts = document.createElement("span");
+    b.appendChild(ts);
+    let txt = "";
+    await streamChat("", (d) => { txt += d; ts.textContent = txt; chatEl.scrollTop = chatEl.scrollHeight; },
+      () => {}, (f) => { if (f.ticketPreview) renderTicketPreview(b, f.ticketPreview); }, { ticket: "cancel" });
+    if (!txt.trim()) ts.textContent = "已取消";
+  });
 }
 
 // Ch06:退款订单选择器——聊天流内渲染订单卡片,点选后自动回填走退款子流程
@@ -668,6 +724,7 @@ form.addEventListener("submit", async (e) => {
       if (frame.citations) citeItems = frame.citations;
       if (frame.handoff) renderHandoff(bubble, frame.handoff);
       if (frame.orderSelect) renderOrderCards(bubble, frame.orderSelect);  // Ch06:退款选择器
+      if (frame.ticketPreview) renderTicketPreview(bubble, frame.ticketPreview);  // Ch08:建单预览
     });
     cursor.remove();
     badgeRow.querySelectorAll(".tool-badge").forEach(c => {
