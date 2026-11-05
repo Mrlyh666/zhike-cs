@@ -471,10 +471,29 @@ async def agent_node(state) -> dict:
     from app.agent.agent_loop import run_agent_loop
     from app.tools.registry import TOOLS
 
+    # Ch07 验收2:分层渲染历史(层3丢/层2半压/层1原样+超预算挪锚点),
+    # 匿名会话/DB 故障退回原样透传
+    history = state.get("messages") or []
+    new_layer1_from = None
+    conv_id = state.get("conversation_id")
+    if conv_id is not None:
+        try:
+            from app.context.render import default_layer1_budget, render_history
+            rendered = render_history(
+                conv_id,
+                state.get("summary_upto") or 0,
+                state.get("layer1_from") or 0,
+                layer1_budget=default_layer1_budget(),
+            )
+            if rendered is not None:
+                history, new_layer1_from = rendered
+        except Exception:
+            pass
+
     text, steps, response_messages = await run_agent_loop(
         llm=get_llm(),
         tools=TOOLS,  # C9:只读四件套,不绑 create_ticket
-        history=state.get("messages") or [],
+        history=history,
         query=state["resolved_query"],
         evidence=state.get("evidence") or [],
         writer=get_stream_writer(),
@@ -482,19 +501,22 @@ async def agent_node(state) -> dict:
         max_output_tokens=settings.max_agent_output_tokens,
         context_budget=settings.max_context_tokens,
         summary_block=state.get("summary") or "",
-        conv_id=state.get("conversation_id"),
+        conv_id=conv_id,
     )
     handoff_options = _scan_handoff(text)  # C14:标记保留原文,选项另发帧
     w = get_stream_writer()
     if handoff_options:
         w({"type": "handoff", "options": handoff_options})
-    return {
+    out = {
         "agent_text": text,
         "agent_steps": steps,
         "response_messages": response_messages,
         "handoff_options": handoff_options,
         "trace": [_trace_row("agent", {"steps": len(steps)})],
     }
+    if new_layer1_from is not None and new_layer1_from != (state.get("layer1_from") or 0):
+        out["layer1_from"] = new_layer1_from  # 层1超预算挪锚点只改 id
+    return out
 
 
 _ROLE_MAP = {"human": "user", "ai": "assistant", "system": "system", "tool": "tool"}
@@ -554,7 +576,11 @@ async def logging_node(state) -> dict:
 
 
 def _maybe_trigger_summary(state) -> None:
-    """层2超预算 → asyncio.create_task 起后台摘要;在途则跳过;异常静默。"""
+    """层2超预算 → asyncio.create_task 起后台摘要;在途则跳过;异常静默。
+
+    层2 消息从 DB 按锚点区间取(State.messages 本轮为空,checkpointer 历史
+    不带消息 id,锚点判定必须用落库消息)。
+    """
     import asyncio
 
     from app.context.summary_task import SummarizeTask
@@ -564,9 +590,13 @@ def _maybe_trigger_summary(state) -> None:
         return
     try:
         task = SummarizeTask(conversation_id)
-        layer2 = [m for m in (state.get("messages") or [])
-                  if m.type in ("human", "ai")]
-        layer2_tokens = sum(len(str(m.content)) // 4 for m in layer2)
+        from app.context.render import _load_messages
+
+        rows = _load_messages(conversation_id)
+        summary_upto = state.get("summary_upto") or 0
+        layer1_from = state.get("layer1_from") or 0
+        layer2 = [m for m in rows if summary_upto < m["id"] <= layer1_from]
+        layer2_tokens = sum(len(str(m["content"])) // 4 for m in layer2)
         _, layer2_budget = _layer_budgets()
         import asyncio as _aio
 
@@ -594,6 +624,15 @@ def _maybe_trigger_summary(state) -> None:
                 task.clear_in_flight()
 
         task.trigger(layer2_tokens, layer2_budget)
+        try:
+            from app.agent.agent_loop import _get_ctx_logger
+            _lg = _get_ctx_logger()
+            if _lg is not None:
+                _lg.log_summary_trigger(conv_id=conversation_id,
+                                        layer2_tokens=layer2_tokens,
+                                        budget=layer2_budget)
+        except Exception:
+            pass
         asyncio.create_task(_run())
     except Exception:  # 摘要触发失败不阻塞主链路
         pass

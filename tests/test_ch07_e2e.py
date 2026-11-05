@@ -94,3 +94,66 @@ async def test_20_turns_no_crash_and_logs(tmp_path):
     assert len(model) >= 10, f"Agent 命中轮需有 model_ctx,实际 {len(model)}"
     # 验收 3:默认窗口下不触发降级/摘要
     assert not [e for e in events if e["event"] in ("layer1_trim", "summary_trigger")]
+
+
+async def test_cascade_layer1_trim_and_summary_trigger(tmp_path, _ctx_log_to_tmp):
+    """验收 2 级联:层1 超预算 → layer1_trim 挪锚点;层2 超预算 → summary_trigger。"""
+    from langgraph.checkpoint.memory import InMemorySaver
+
+    from app.agent.workflow import build_workflow
+    from app.db.models import Conversation, Message
+    from app.db.session import SessionLocal
+
+    # 造会话 + 4 条历史消息(有真实 id,锚点判定才有意义)
+    db = SessionLocal()
+    conv = Conversation(session_id="ch07-cascade", user="级联用户")
+    db.add(conv)
+    db.commit()
+    for i in range(2):
+        db.add(Message(conversation_id=conv.id, role="user",
+                       content=f"历史问题{i}" + "内容" * 40))
+        db.add(Message(conversation_id=conv.id, role="assistant",
+                       content=f"历史回答{i}" + "内容" * 40))
+    db.commit()
+    cid = conv.id
+    db.close()
+
+    g = build_workflow(checkpointer=InMemorySaver())
+    monkey_llm = _DualLLM([])
+    import app.core.llm as llm_mod
+    import app.agent.nodes as nodes_mod
+
+    orig_llm = llm_mod.get_llm
+    orig_nodes_llm = getattr(nodes_mod, "get_llm", None)
+    orig_budget = getattr(nodes_mod, "_layer_budgets", None)
+    llm_mod.get_llm = lambda: monkey_llm
+    nodes_mod.get_llm = lambda: monkey_llm
+    # 层1 预算压到 0:任何层1 内容都超预算 → layer1_trim;
+    # 层2 预算压到 0:logging_node 的层2判定触发 summary_trigger
+    nodes_mod._layer_budgets = lambda: (0, 0)
+    import app.context.render as render_mod
+
+    orig_render_budget = render_mod.default_layer1_budget
+    render_mod.default_layer1_budget = lambda: 0
+    try:
+        cfg = {"configurable": {"thread_id": "ch07-cascade"}}
+        await asyncio.wait_for(
+            g.ainvoke({"raw_message": "查下订单", "conversation_id": cid}, cfg),
+            timeout=20,
+        )
+        await asyncio.sleep(0.2)  # 等后台摘要任务跑完
+    finally:
+        llm_mod.get_llm = orig_llm
+        if orig_nodes_llm is not None:
+            nodes_mod.get_llm = orig_nodes_llm
+        if orig_budget is not None:
+            nodes_mod._layer_budgets = orig_budget
+        render_mod.default_layer1_budget = orig_render_budget
+
+    events = []
+    for line in _ctx_log_to_tmp.log_path.read_text(encoding="utf-8").strip().splitlines():
+        if line.startswith("INFO [ctx] "):
+            events.append(json.loads(line[len("INFO [ctx] "):]))
+    names = [e["event"] for e in events]
+    assert "layer1_trim" in names, f"层1超预算应记 layer1_trim,实际事件:{names}"
+    assert "summary_trigger" in names, f"层2超预算应触发 summary_trigger,实际事件:{names}"
