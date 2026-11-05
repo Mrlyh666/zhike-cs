@@ -30,6 +30,15 @@ class Settings(BaseSettings):
     intent_model: str = ""  # 空=单次调用(主模型);非空=低置信度升级重判
     intent_confidence_threshold: float = 0.7  # 升级阈值(< 语义,等于不升级)
 
+    # ── ch07 上下文分层 ──────────────────────────────────────
+    model_context_window: int = 18000
+    max_output_tokens: int = 2000
+    max_user_input_tokens: int = 2000
+    tool_result_max_tokens: int = 1200
+    rerank_top_k: int = 5
+    layer1_ratio: float = 0.7
+    max_summary_segments: int = 10
+
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
 
