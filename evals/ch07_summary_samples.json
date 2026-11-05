@@ -1,0 +1,58 @@
+{
+  "description": "Ch07 摘要提示词标注样例:纯 Prompt 行为验证代替 TDD(spec §3 约束)。expected_keywords=梗概必须命中的事实词(≥1),forbidden_keywords=出现即编造/未过滤寒暄。",
+  "samples": [
+    {
+      "name": "退款诉求_订单号_未解决",
+      "dialogue": [
+        {"role": "user", "content": "你好,我上周买的猫咪冻干到货了,但是打开发现有一半是碎渣,想退货退款"},
+        {"role": "assistant", "content": "您好,非常抱歉给您带来不好的体验,麻烦您提供一下订单号,我帮您查询处理"},
+        {"role": "user", "content": "订单号 2026102888,还想问下退款多久能到账"},
+        {"role": "assistant", "content": "已查到您的订单,商品为冻干鸡肉桶装 500g。退款流程:确认收货后 7 天内可在订单页申请退货退款,审核通过后原路退回。具体到账时间以支付渠道为准"}
+      ],
+      "expected_keywords": ["2026102888", "冻干", "退款"],
+      "forbidden_keywords": ["3天到账", "24小时"]
+    },
+    {
+      "name": "物流查询_手机号_诉求明确",
+      "dialogue": [
+        {"role": "user", "content": "我的快递到哪了,手机号 13800138000 查下"},
+        {"role": "assistant", "content": "您好,查询到订单 2026110112 的包裹已到达本地分拨中心,预计明天派送"},
+        {"role": "user", "content": "明天我不在家,能放驿站吗"}
+      ],
+      "expected_keywords": ["13800138000", "物流", "驿站"],
+      "forbidden_keywords": ["已签收"]
+    },
+    {
+      "name": "商品咨询_寒暄开头不留",
+      "dialogue": [
+        {"role": "user", "content": "在吗,中午好呀"},
+        {"role": "assistant", "content": "您好呀,很高兴为您服务,请问有什么可以帮您?"},
+        {"role": "user", "content": "猫爬架 X1 那款承重多少,家里两只布偶快 16 斤了"},
+        {"role": "assistant", "content": "猫爬架 X1 承重 20kg,双层结构,适合 25 斤以内的猫咪使用"}
+      ],
+      "expected_keywords": ["猫爬架X1", "承重"],
+      "forbidden_keywords": ["中午好", "很高兴为您服务"]
+    },
+    {
+      "name": "多诉求混合_两个订单号",
+      "dialogue": [
+        {"role": "user", "content": "查下订单 2026101501 到哪了,另外订单 2026101899 的猫砂想换成豆腐砂,还没发货能改吗"},
+        {"role": "assistant", "content": "订单 2026101501 包裹已发货,在途。订单 2026101899 目前未发货,已为您登记改地址/商品备注,处理结果以仓库确认为准"},
+        {"role": "user", "content": "好的谢谢,猫砂那个改好了告诉我一声"}
+      ],
+      "expected_keywords": ["2026101501", "2026101899", "猫砂"],
+      "forbidden_keywords": ["已退款", "赔付"]
+    },
+    {
+      "name": "纯闲聊_梗概应基本为空",
+      "dialogue": [
+        {"role": "user", "content": "你们这个平台有什么好玩的活动吗"},
+        {"role": "assistant", "content": "您好,店内不定期有满减和会员日活动,您可以关注店铺页面哦"},
+        {"role": "user", "content": "行吧,先随便看看"},
+        {"role": "assistant", "content": "好的,有任何问题随时找我,祝您购物愉快"}
+      ],
+      "expected_keywords": [],
+      "forbidden_keywords": ["订单", "退款"]
+    }
+  ]
+}
