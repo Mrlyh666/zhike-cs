@@ -26,6 +26,20 @@ _REPLY_RULES = (
     "③ 证据不足以回答时,明确说明暂无法回答并建议转人工,不要编造。\n"
 )
 
+_ctx_logger = None
+
+
+def _get_ctx_logger():
+    """Ch07 上下文日志器:惰性单例,初始化失败返回 None(日志故障不阻塞对话)。"""
+    global _ctx_logger
+    if _ctx_logger is None:
+        try:
+            from app.context.logger import ContextLogger
+            _ctx_logger = ContextLogger()
+        except Exception:
+            _ctx_logger = False  # False=初始化失败,不再重试
+    return _ctx_logger or None
+
 
 def build_evidence_block(faqs: list[dict]) -> tuple[str, list[dict]]:
     """证据块 + citations items(照 Ch04 拍板 8/9:交错排版,最优在首尾)。"""
@@ -62,15 +76,27 @@ async def run_agent_loop(
     *, llm, tools: list, history: list, query: str,
     evidence: list[dict], writer, max_steps: int,
     max_output_tokens: int, context_budget: int,
+    summary_block: str = "", conv_id: int | None = None,
 ) -> tuple[str, list[dict], list]:
-    """主力 Agent ReAct 子循环。返回 (最终文本, agent_steps, response_messages)。"""
-    from app.prompts.system import get_system_message
+    """主力 Agent ReAct 子循环。返回 (最终文本, agent_steps, response_messages)。
 
-    messages = [get_system_message(), *history, HumanMessage(content=query)]
+    Ch07:history 已由调用方按层渲染(层2截短+层1原文);summary_block 为
+    早期梗概挂载块,与证据合并进第 [5] 条 SystemMessage(spec §7)。
+    """
+    from app.prompts.system import get_system_message
+    from app.context.assemble import assemble_model_context
+
+    messages = assemble_model_context(
+        system=get_system_message().content,
+        layer2_msgs=[], layer1_msgs=list(history),
+        user_input=query,
+        summary=summary_block, evidence="",
+    )
     if evidence:
         block, _ = build_evidence_block(evidence)
         messages.append(SystemMessage(content=_REPLY_RULES + block))
 
+    ctx_logger = _get_ctx_logger()
     steps: list[dict] = []
     response_messages: list = [HumanMessage(content=query)]
     used_tokens = 0
@@ -78,6 +104,12 @@ async def run_agent_loop(
 
     for _ in range(max_steps):
         messages = trim_to_budget(messages, context_budget)
+        if ctx_logger is not None:
+            ctx_logger.log_model_ctx(
+                summary=summary_block, window_count=len(messages),
+                tokens=sum(len(str(m.content)) // 4 for m in messages),
+                conv_id=conv_id or 0, msg_ids=[],
+            )
         agg: AIMessageChunk | None = None
         step_text = ""
         async for chunk in llm.bind_tools(tools).astream(messages):

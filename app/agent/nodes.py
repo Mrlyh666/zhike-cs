@@ -257,6 +257,19 @@ async def coref_node(state) -> dict:
     history = "\n".join(
         f"用户:{m.content}" for m in (state.get("messages") or [])[-6:]
     )
+    # Ch07 history_ctx:每轮必打(含 LLM 异常降级轮/闲聊兜底轮),fail-silent
+    try:
+        from app.agent.agent_loop import _get_ctx_logger
+        _lg = _get_ctx_logger()
+        if _lg is not None:
+            _lg.log_history_ctx(
+                summary_row=(state.get("summary") or "")[:200],
+                window_count=len(state.get("messages") or []),
+                tokens=sum(len(str(m.content)) // 4 for m in (state.get("messages") or [])),
+                conv_id=state.get("conversation_id") or 0,
+            )
+    except Exception:
+        pass
     try:
         resp = await get_llm().ainvoke([
             SystemMessage(content=CORE_PROMPT.format(history=history)),
@@ -468,6 +481,8 @@ async def agent_node(state) -> dict:
         max_steps=settings.max_agent_steps,
         max_output_tokens=settings.max_agent_output_tokens,
         context_budget=settings.max_context_tokens,
+        summary_block=state.get("summary") or "",
+        conv_id=state.get("conversation_id"),
     )
     handoff_options = _scan_handoff(text)  # C14:标记保留原文,选项另发帧
     w = get_stream_writer()
@@ -530,7 +545,64 @@ async def logging_node(state) -> dict:
                                if getattr(m, "tool_calls", None) else None
                            ),
                            tool_call_id=getattr(m, "tool_call_id", None))
+    # Ch07 摘要触发:落库后异步起摘要任务(不阻塞当前轮),fail-silent
+    _maybe_trigger_summary(state)
     return {
         "messages": list(state.get("response_messages") or []),
         "trace": [logging_row],
     }
+
+
+def _maybe_trigger_summary(state) -> None:
+    """层2超预算 → asyncio.create_task 起后台摘要;在途则跳过;异常静默。"""
+    import asyncio
+
+    from app.context.summary_task import SummarizeTask
+
+    conversation_id = state.get("conversation_id")
+    if conversation_id is None:
+        return
+    try:
+        task = SummarizeTask(conversation_id)
+        layer2 = [m for m in (state.get("messages") or [])
+                  if m.type in ("human", "ai")]
+        layer2_tokens = sum(len(str(m.content)) // 4 for m in layer2)
+        _, layer2_budget = _layer_budgets()
+        import asyncio as _aio
+
+        if layer2_tokens <= layer2_budget:
+            return
+        if task.in_flight:
+            try:
+                from app.agent.agent_loop import _get_ctx_logger
+                _lg = _get_ctx_logger()
+                if _lg is not None:
+                    _lg.log_summary_skip(conv_id=conversation_id, reason="in_flight")
+            except Exception:
+                pass
+            return
+
+        from app.core.llm import get_llm
+
+        async def _run():
+            from app.context.summary_task import run_summary_task
+
+            upto = max((state.get("summary_upto") or 0), 0)
+            try:
+                await run_summary_task(conversation_id, layer2, upto, get_llm())
+            finally:
+                task.clear_in_flight()
+
+        task.trigger(layer2_tokens, layer2_budget)
+        asyncio.create_task(_run())
+    except Exception:  # 摘要触发失败不阻塞主链路
+        pass
+
+
+def _layer_budgets() -> tuple[int, int]:
+    """层1/层2 预算,失败返回保守默认(0, 0)→ 不触发。"""
+    try:
+        from app.core.budget import compute_layer_budgets
+        return compute_layer_budgets(settings)
+    except Exception:
+        return (0, 0)
