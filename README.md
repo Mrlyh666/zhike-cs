@@ -27,10 +27,27 @@ uvicorn app.main:app --port 8000 --reload
 
 浏览器打开 `http://localhost:8000`——星露谷风聊天页。
 
+### MCP Server（Ch08，验收 2/3 需要）
+
+```bash
+# 物流 Server（端口 8901）
+python -m mcp_servers.logistics_server &
+# 售后 Server（端口 8902）
+python -m mcp_servers.aftersales_server &
+```
+
+`.env` 里 `MCP_LOGISTICS_URL` / `MCP_AFTERSALES_URL` 指向这两个端口；留空则客服系统自动跳过 MCP，只用内置工具。
+
 ### 前端功能亮点
 
+- **Ch01**：天露谷风聊天页（流式 token + 引用角标可点）
+- **Ch02**：五工具 Agent 流式输出（订单 / 商品 / 物流 / FAQ / 建单），工具轨迹小徽章
+- **Ch03**：知识库运维台（抽屉式六区块）
+- **Ch04**：混合检索评测台 + 调试台引用
 - **Ch05**：转人工 / 建工单双按钮（聊天流内）
 - **Ch06**：缺订单号退款 → 聊天流弹出订单卡片（点选自动回填）→ Agent 输出后挂「申请退款」按钮 → 弹表单（原因固定类目下拉自选）→ 提交后回工单号
+- **Ch07**：聊天页左侧多会话侧栏（点切换 / 新建 / 历史回载）
+- **Ch08**：建单预览卡片（工单类型 + 问题描述 + 确认提交 / 取消按钮）；MCP 工具挂载后工具徽章可见
 
 ### CLI 快速验证
 
@@ -50,16 +67,29 @@ curl -N -X POST http://localhost:8000/chat \
   -H "Content-Type: application/json" \
   -d '{"session_id":"demo2","message":"我要退款"}'
 
-# 建工单
+# 建工单（Ch05 前端按钮路径，用户已确认）
 curl -X POST http://localhost:8000/tickets \
   -H "Content-Type: application/json" \
   -d '{"session_id":"demo1","description":"测试","ticket_type":"after_sales"}'
-```
+
+# 建单确认流（Ch08 验收 4/5）：同一会话两步走
+# 第一步：触发建单 → SSE 返回 ticket_preview 帧（chat 页渲染预览卡片）
+curl -N -X POST http://localhost:8000/chat \
+  -H "Content-Type: application/json" \
+  -d '{"session_id":"demo8","message":"帮我建个工单,商品买的冻干鸡肉粒有质量问题"}'
+# 第二步：chat 页点「确认提交」(或下面这条手动模拟) → 恢复 interrupt,执行建单,回复带工单号
+#         cancel 同理——工单不建,审计记 permission 拒绝
+curl -N -X POST http://localhost:8000/chat \
+  -H "Content-Type: application/json" \
+  -d '{"session_id":"demo8","message":"","resume_ticket":"confirm"}'
+
+# 工具清单查看（Ch08 验收 3：Server 加了新工具后 POST /api/tools/refresh 即出现）
+curl http://localhost:8000/api/tools
 
 ## 测试
 
 ```bash
-# 全量测试（258 passed，不需要真实模型端点，全用桩）
+# 全量测试（335 passed + 1 skipped，不需要真实模型端点，全用桩）
 pytest
 
 # 意图/指代消解评估（需要 .env 配好真实可用端点）
@@ -69,17 +99,17 @@ python evals/run_ch06_eval.py
 ## 架构边界
 
 - `app/core/llm.py` 是唯一模型入口，`get_llm()` 每次现读 `Settings()`
-- `app/agent/workflow.py` 图拓扑（Ch05 七节点 + Ch06 退款三节点）
-- `app/agent/nodes.py` 节点实现（coref / intent / route / retrieval / gate / agent / order_inject / policy_search / agent_refund / logging）
+- `app/agent/workflow.py` 图拓扑（Ch05 七节点 + Ch06 退款三节点 + Ch08 建单两节点）
+- `app/agent/nodes.py` 节点实现（coref / intent / route / retrieval / gate / agent / order_inject / policy_search / agent_refund / ticket_check / ticket_confirm / logging）
 - `app/knowledge/` 检索器（hybrid_search / embedding / reranker / chunking / builder / dig）
-- `app/tools/` 工具注册（query_order / query_product / query_logistics / query_faq / create_ticket）
-- `app/api/chat.py`：`/chat`（SSE 图管线）、`/tickets`、`/extract`
+- `app/tools/` 工具系统（registry 注册中心 / executor 执行引擎 / validate 参数校验；内置 query_order / query_product / query_faq + create_ticket，物流/售后经 MCP 动态接入）
+- `app/api/chat.py`：`/chat`（SSE 图管线）、`/tickets`、`/extract`、`/api/tools`（工具清单查看）、`/api/tools/refresh`（MCP 重发现）
 - Milvus：`docker-compose.milvus.yml`（standalone + embedded etcd + GHCR minio）
 - MySQL 权威源 + Milvus 双写，双写顺序：MySQL pending → embed → Milvus upsert → 回填 done
 
 ## 文档索引
 
-- 需求/规格/计划：`docs/ch0X-{requirements,spec,plan}.md`（X=01–06）
-- 开发日志：`dev-notes/ch0X.md`（X=01–06）
+- 需求/规格/计划：`docs/ch0X-{requirements,spec,plan}.md`（X=01–08）
+- 开发日志：`dev-notes/ch0X.md`（X=01–08）
 - 验收报告：`evals/reports/ch0X_acceptance.md`（X=05、06）
 - 项目指令：`AGENTS.md`（给 AI 协作者的项目规则）
