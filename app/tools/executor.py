@@ -65,6 +65,7 @@ def _format_result(raw: str) -> str:
 def _audit_log(
     tool_name: str, status: str, reason: str | None,
     payload: str | None, conversation_id: int | None, turn: int,
+    duration_ms: int | None = None,
 ) -> None:
     """审计落库 fail-open: 写失败只记 warning, 不阻塞工具执行。"""
     try:
@@ -79,6 +80,7 @@ def _audit_log(
                 status=status,
                 reason=reason,
                 payload=payload,
+                duration_ms=duration_ms,
             ))
             session.commit()
     except Exception as exc:
@@ -147,12 +149,12 @@ async def execute_tool(
         # 全部尝试失败
         status = "timeout" if isinstance(last_exc, (TimeoutError, asyncio.TimeoutError)) else "error"
         text = _error_text(name, last_exc, status)
-        _audit_log(name, status, str(last_exc), json.dumps(args, ensure_ascii=False), conversation_id, turn)
+        _audit_log(name, status, str(last_exc), json.dumps(args, ensure_ascii=False), conversation_id, turn, duration_ms)
         return text, status, retry_count
 
     # ⑤ 结果净化
     text = _format_result(raw_result)
 
     # ⑥ 审计落库
-    _audit_log(name, "ok", None, text[:500], conversation_id, turn)
+    _audit_log(name, "ok", None, text[:500], conversation_id, turn, duration_ms)
     return text, "ok", retry_count
