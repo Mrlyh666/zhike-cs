@@ -14,6 +14,7 @@
 | Ch04 | 混合检索（dense + BM25 + RRF + 精排）+ query_faq 升级语义优先 | `docs/ch04-spec.md` |
 | Ch05 | LangGraph 七节点 Workflow（coref → intent → route → retrieval/gate/agent → logging）+ checkpointer 跨轮持久化 + trace 落库 | `docs/ch05-spec.md` |
 | Ch06 | 分流器正式版：指代消解+改写合一、八类意图+其他+双层模型、退款退货/售后确定性子流程（order_inject → policy_search → agent_refund）、槽位暂停-恢复（订单选择器）、Query 扩写检索 | `docs/ch06-spec.md` |
+| Ch07 | 会话上下文管理：三层结构（层1原文/层2截短/层3异步梗概摘要）+ 锚点只挪 id 不搬数据 + 预算从窗口倒推 + model_ctx/history_ctx 可观测 + 前端会话侧栏 | `docs/ch07-spec.md` |
 
 ## 快速开始
 
