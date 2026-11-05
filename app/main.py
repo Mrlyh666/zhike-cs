@@ -7,27 +7,52 @@ from fastapi.responses import FileResponse
 from app.api.chat import router
 from app.api.kb import router as kb_router
 from app.api.context import router as context_router
+from app.api.tools_api import router as tools_router
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """生产 checkpointer:AsyncSqliteSaver 存 data/checkpoints.db。
+    """生产 checkpointer + Ch08 注册中心/MCP 初始化。
 
     测试不触发(lifespan 未跑时 /chat 内 fallback InMemorySaver)。
     """
     from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
+
+    # Ch08: 注册中心 + MCP 动态发现
+    from app.tools.registry import ToolRegistry
+    from app.tools.ecommerce import query_order, query_product, query_logistics
+    from app.tools.faq import query_faq
+    from app.tools.ticket import make_create_ticket_tool
+
+    registry = ToolRegistry()
+    for t in (query_order, query_product, query_logistics, query_faq):
+        registry.register(t, source="builtin")
+    registry.register_factory(
+        "create_ticket", lambda cid: make_create_ticket_tool(cid or 0), source="builtin"
+    )
+    app.state.registry = registry
+
+    # MCP 动态发现(连不上的 Server 优雅跳过)
+    from app.api.mcp_client import McpManager
+    mgr = McpManager()
+    app.state.mcp_mgr = mgr
+    if mgr._servers:
+        await mgr.discover_and_register(registry)
 
     async with AsyncSqliteSaver.from_conn_string("data/checkpoints.db") as saver:
         await saver.setup()
         app.state.checkpointer = saver
         yield
     app.state.checkpointer = None
+    app.state.registry = None
+    app.state.mcp_mgr = None
 
 
 app = FastAPI(title="mewhelp", version="0.1.0", lifespan=lifespan)
 app.include_router(router)
 app.include_router(kb_router)
 app.include_router(context_router)
+app.include_router(tools_router)
 
 
 @app.get("/")

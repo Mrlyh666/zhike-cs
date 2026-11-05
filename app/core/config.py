@@ -38,6 +38,9 @@ class Settings(BaseSettings):
     rerank_top_k: int = 5
     layer1_ratio: float = 0.7
     max_summary_segments: int = 10
+    # ── Ch08 MCP Server 地址(空=不连接,优雅跳过) ──────────────
+    mcp_logistics_url: str = ""
+    mcp_aftersales_url: str = ""
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
