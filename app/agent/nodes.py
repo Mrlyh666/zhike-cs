@@ -153,7 +153,7 @@ COMPLAINT_TEXT = (
 # 手/建单标记(拍板 ⑤:文本标记 → handoff 帧;C14:标记文本保留在原文)
 _HANDOFF_MARKERS = {"【转人工】": "human", "【建工单】": "ticket"}
 
-INTENT_LABELS = ["物流", "订单", "商品咨询", "退款退货", "售后", "投诉", "闲聊", "其他"]
+INTENT_LABELS = ["物流", "订单", "商品咨询", "退款退货", "售后", "建工单", "投诉", "闲聊", "其他"]
 
 
 def _trace_row(node: str, payload: dict) -> dict:
@@ -364,6 +364,7 @@ async def route_node(state) -> dict:
         "商品咨询": "knowledge",
         "退款退货": "refund",  # Ch06:退款走确定性子流程
         "售后": "after_sales",  # Ch06:售后走确定性子流程
+        "建工单": "ticket",  # Ch08:建工单确认流
         "投诉": "complaint", "闲聊": "chitchat",
     }.get(intent, "fallback")  # 未知/None → fallback(拍板 ④)
     out: dict = {"route": route}
@@ -645,3 +646,91 @@ def _layer_budgets() -> tuple[int, int]:
         return compute_layer_budgets(settings)
     except Exception:
         return (0, 0)
+
+
+# ── Ch08 建单确认流 ──────────────────────────────────────────────
+
+_TICKET_CHECK_PROMPT = (
+    "你是电商客服,判断用户建工单的信息是否齐全。\n"
+    "必填:问题描述(description)。选填:工单类型(ticket_type,默认'商品问题')。\n"
+    "返回 JSON:{\"complete\": bool, \"ticket_type\": str, \"description\": str, "
+    "\"missing\": [str], \"followup\": str}\n"
+    "信息不齐时 complete=false,missing 列出缺的字段,followup 是追问话术。\n"
+    "信息齐时 complete=true,ticket_type 和 description 填用户原文(不许编造)。"
+)
+
+
+async def ticket_check_node(state) -> dict:
+    """Ch08 建单确认:LLM 核对信息 → 缺则追问 / 齐则 interrupt 等前端确认。
+
+    一个节点内完成 check + interrupt + execute(恢复后从 interrupt 点继续)。
+    """
+    import json as _json
+
+    from langgraph.config import get_stream_writer
+    from langgraph.types import interrupt
+
+    writer = get_stream_writer()
+    query = state.get("resolved_query") or state.get("raw_message") or ""
+    conv_id = state.get("conversation_id")
+
+    # LLM 核对
+    llm = get_llm()
+    resp = await llm.ainvoke([
+        SystemMessage(content=_TICKET_CHECK_PROMPT),
+        HumanMessage(content=query),
+    ])
+    try:
+        check = _json.loads(resp.content)
+    except (_json.JSONDecodeError, TypeError):
+        check = {"complete": False, "missing": ["description"], "followup": "请描述一下您遇到的问题"}
+
+    if not check.get("complete"):
+        followup = check.get("followup", "请描述一下您遇到的问题")
+        writer({"type": "content", "text": followup})
+        return {"agent_text": followup, "ticket_preview": None}
+
+    # 信息齐:推 preview 帧 + interrupt 等前端确认
+    preview = {
+        "type": "ticket_preview",
+        "ticket_type": check.get("ticket_type", "商品问题"),
+        "description": check.get("description", ""),
+    }
+    writer({"type": "ticket_preview",
+            "ticket_type": preview["ticket_type"],
+            "description": preview["description"]})
+    resume_val = interrupt(preview)  # 图暂停,恢复后拿到 {"action": "confirm"/"cancel"}
+
+    action = (resume_val or {}).get("action", "cancel")
+
+    if action == "confirm":
+        # 执行 create_ticket(allow_write=True 放行)
+        from app.tools.executor import ToolEntry, execute_tool
+        from app.tools.registry import ToolRegistry
+        from app.tools.ticket import make_create_ticket_tool
+
+        tool = make_create_ticket_tool(conv_id or 0)
+        entry = ToolEntry(tool=tool, name="create_ticket", source="builtin",
+                          permission="write")
+        result_text, status, _ = await execute_tool(
+            entry,
+            {"description": check.get("description", ""),
+             "ticket_type": check.get("ticket_type", "商品问题")},
+            conversation_id=conv_id, allow_write=True, turn=0,
+        )
+        # 从结果提取工单号
+        try:
+            data = _json.loads(result_text)
+            ticket_no = data.get("ticket_no", "")
+        except Exception:
+            ticket_no = ""
+        reply = f"工单 {ticket_no} 已创建,我们会尽快处理" if ticket_no else "工单已创建"
+        writer({"type": "content", "text": reply})
+        return {"agent_text": reply, "ticket_preview": None}
+    else:
+        # cancel: 审计 blocked
+        from app.tools.executor import _audit_log
+        _audit_log("create_ticket", "blocked", "用户取消建单",
+                   _json.dumps(check, ensure_ascii=False), conv_id, 0)
+        writer({"type": "content", "text": "已取消建单"})
+        return {"agent_text": "已取消建单", "ticket_preview": None}

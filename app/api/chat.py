@@ -108,11 +108,19 @@ async def chat(req: ChatRequest, request: Request) -> StreamingResponse:
                 checkpointer = InMemorySaver()
             graph = build_workflow(checkpointer)
 
-            async for mode, part in graph.astream(
-                {"raw_message": req.message, "conversation_id": conversation_id,
+            # Ch08: resume_ticket 恢复建单确认流(Command resume,同 thread_id)
+            if req.resume_ticket in ("confirm", "cancel"):
+                from langgraph.types import Command
+                graph_input: object = Command(resume={"action": req.resume_ticket})
+            else:
+                graph_input = {"raw_message": req.message, "conversation_id": conversation_id,
                  "resume_intent": req.resume_intent,
                  "resume_order": req.resume_order,
-                 "resume_query": req.resume_query},
+                 "resume_query": req.resume_query,
+                 "resume_ticket": req.resume_ticket}
+
+            async for mode, part in graph.astream(
+                graph_input,
                 {"configurable": {"thread_id": sid}},
                 stream_mode=["custom", "updates"],
             ):
