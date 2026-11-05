@@ -57,3 +57,46 @@ async def run_tool(tool: BaseTool, args: dict) -> str:
             if attempt >= retries:
                 return _error_text(tool.name, exc)
     return _error_text(tool.name, RuntimeError("unreachable"))
+
+
+class ToolRegistry:
+    """Ch08 统一注册中心(spec §4):重名拒绝、同 source 全量替换、factory 形态。
+
+    - register(tool, source): 重名抛 ValueError(内置与 MCP 不得互相覆盖)
+    - register_factory(name, factory, source): 写工具每轮经 factory 造新实例
+    - replace_source(source, tools): MCP refresh 全量替换,其他 source 不动
+    - as_list(): 只读形直接列;写工具按需 get_create_ticket 取
+    """
+
+    def __init__(self) -> None:
+        self._tools: dict[str, BaseTool] = {}
+        self._sources: dict[str, str] = {}
+        self._factories: dict[str, callable] = {}
+
+    def register(self, tool: BaseTool, source: str) -> None:
+        if tool.name in self._tools or tool.name in self._factories:
+            raise ValueError(f"工具重名拒绝注册: {tool.name}")
+        self._tools[tool.name] = tool
+        self._sources[tool.name] = source
+
+    def register_factory(self, name: str, factory, source: str) -> None:
+        if name in self._tools or name in self._factories:
+            raise ValueError(f"工具重名拒绝注册: {name}")
+        self._factories[name] = factory
+        self._sources[name] = source
+
+    def replace_source(self, source: str, tools: list[BaseTool]) -> None:
+        for name, src in list(self._sources.items()):
+            if src == source:
+                self._tools.pop(name, None)
+                self._factories.pop(name, None)
+                self._sources.pop(name, None)
+        for tool in tools:
+            self.register(tool, source)
+
+    def as_list(self) -> list[BaseTool]:
+        return list(self._tools.values())
+
+    def get_create_ticket(self, conv_id: int | None = None):
+        factory = self._factories.get("create_ticket")
+        return factory(conv_id) if factory else None
