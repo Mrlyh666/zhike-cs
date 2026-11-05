@@ -30,12 +30,13 @@
       repeating-linear-gradient(0deg, transparent 0 34px, rgba(110,150,82,.22) 34px 36px),
       repeating-linear-gradient(90deg, transparent 0 34px, rgba(110,150,82,.22) 34px 36px),
       radial-gradient(ellipse at 50% 0%, #c3e0a9 0%, #aecb94 100%);
-    display: flex; justify-content: center; align-items: flex-start;
+    display: flex; justify-content: center; align-items: stretch; overflow: hidden;
   }
   /* 游戏木牌窗口:顶部受光,外阴影+内凹立体 */
   .game-frame {
     width: min(680px, 100%);
     margin: 24px 12px;
+    height: calc(100vh - 48px);
     display: flex; flex-direction: column;
     border: 4px solid var(--wood-dark);
     border-radius: 14px;
@@ -272,24 +273,59 @@
   #send:active:not(:disabled) { transform: translateY(3px); box-shadow: 0 1px 0 var(--wood-dark), inset 0 2px 0 rgba(255,255,255,.45); }
   #send:disabled { filter: grayscale(.6); cursor: not-allowed; }
   .hint { text-align: center; font-size: 12px; color: #e8cfa0; padding-bottom: 8px; background: #835626; }
+  /* Ch07 会话侧栏:与主窗并排的木牌列表 */
+  .layout { display: flex; align-items: stretch; gap: 12px; margin: 24px 12px; height: calc(100vh - 48px); }
+  body > .layout > .game-frame { margin: 0; height: auto; }
+  .sidebar {
+    width: 230px; flex: none; display: flex; flex-direction: column;
+    border: 4px solid var(--wood-dark); border-radius: 14px;
+    background: linear-gradient(180deg, var(--wood-top) 0%, var(--wood-light) 40%, var(--wood-mid) 100%);
+    box-shadow: 0 6px 0 rgba(0,0,0,.25);
+    padding: 10px; gap: 8px; overflow: hidden;
+  }
+  .sidebar-head { font-size: 15px; text-align: center; letter-spacing: 1px; }
+  .new-chat-btn {
+    border: 2px solid var(--wood-dark); border-radius: 8px; padding: 6px;
+    background: var(--beige); color: var(--ink); cursor: pointer;
+    font-family: inherit; font-size: 14px;
+  }
+  .new-chat-btn:hover { filter: brightness(1.05); }
+  #conv-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+  .conv-item {
+    border: 2px solid var(--wood-dark); border-radius: 8px; padding: 6px 8px;
+    background: rgba(245,238,218,.85); cursor: pointer; font-size: 12px;
+    line-height: 1.4; overflow: hidden;
+  }
+  .conv-item:hover { filter: brightness(1.03); }
+  .conv-item.active { outline: 2px solid #6e9652; background: #fffbe9; }
+  .conv-item .cq { font-weight: bold; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+  .conv-item .cm { color: #7a5a30; }
+  @media (max-width: 900px) { .layout { margin: 12px 6px; height: calc(100vh - 24px); } .sidebar { display: none; } }
 </style>
 </head>
 <body>
-<div class="game-frame">
-  <header>
-    <div class="avatar">🐱</div>
-    <div>
-      <h1>喵帮忙客服小助手</h1>
-      <div class="sub">商品 / 订单 / 售后，尽管问喵~</div>
-    </div>
-    <a href="/kb" id="nav-kb" title="知识库运维台">知识库</a>
-  </header>
-  <div id="chat"></div>
-  <form id="form">
-    <input id="input" autocomplete="off" placeholder="输入你的问题…(Enter 发送)">
-    <button id="send" type="submit">发送</button>
-  </form>
-  <div class="hint">Enter 发送 · Shift+Enter 换行</div>
+<div class="layout">
+  <aside class="sidebar">
+    <div class="sidebar-head">🗂 会话列表</div>
+    <button class="new-chat-btn" id="new-chat">＋ 新对话</button>
+    <div id="conv-list"></div>
+  </aside>
+  <div class="game-frame">
+    <header>
+      <div class="avatar">🐱</div>
+      <div>
+        <h1>喵帮忙客服小助手</h1>
+        <div class="sub">商品 / 订单 / 售后，尽管问喵~</div>
+      </div>
+      <a href="/kb" id="nav-kb" title="知识库运维台">知识库</a>
+    </header>
+    <div id="chat"></div>
+    <form id="form">
+      <input id="input" autocomplete="off" placeholder="输入你的问题…(Enter 发送)">
+      <button id="send" type="submit">发送</button>
+    </form>
+    <div class="hint">Enter 发送 · Shift+Enter 换行</div>
+  </div>
 </div>
 
 <script>
@@ -299,7 +335,7 @@ const input = document.getElementById("input");
 const sendBtn = document.getElementById("send");
 
 // 页面生命周期内固定 session,连续多轮共享上下文
-const sessionId = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random()));
+let sessionId = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random()));
 
 // 匿名用户标识:首次访问生成,存 localStorage,后续请求携带(spec 拍板 2)
 const CLIENT_ID_KEY = "mewhelp_client_id";
@@ -674,6 +710,57 @@ chatEl.addEventListener("click", (e) => {
   showCitePop(sup.dataset.n, span ? JSON.parse(span.dataset.cite) : null);
 });
 
+// ── Ch07 会话侧栏:列表 / 切换 / 历史回载 / 新对话 ──────────────
+const convListEl = document.getElementById("conv-list");
+
+async function loadConversations() {
+  // 加载失败静默降级,不影响聊天
+  try {
+    const resp = await fetch("/api/conversations");
+    if (!resp.ok) return;
+    const items = await resp.json();
+    convListEl.innerHTML = "";
+    for (const c of items) {
+      const div = document.createElement("div");
+      div.className = "conv-item" + (c.session_id === sessionId ? " active" : "");
+      div.dataset.sid = c.session_id;
+      div.dataset.cid = c.id;
+      div.innerHTML =
+        `<div class="cq">${esc(c.first_question || "(新会话)")}</div>` +
+        `<div class="cm">${esc(c.created_at ? c.created_at.slice(0, 16).replace("T", " ") : "")}` +
+        (c.has_summary ? " · 已摘要" : "") + ` · 用户:${esc(c.user)}</div>`;
+      div.addEventListener("click", () => switchConversation(c.id, c.session_id, div));
+      convListEl.appendChild(div);
+    }
+  } catch (e) { /* 静默降级 */ }
+}
+
+async function switchConversation(cid, sid, itemEl) {
+  if (sid === sessionId) return;
+  try {
+    const resp = await fetch(`/api/conversations/${cid}/messages`);
+    if (!resp.ok) return;
+    const msgs = await resp.json();
+    sessionId = sid;                       // 继续聊沿用该会话 session_id
+    chatEl.innerHTML = "";
+    for (const m of msgs) {
+      if (m.role === "user" || m.role === "assistant") {
+        addBubble(m.role === "user" ? "user" : "bot", m.content);
+      }
+    }
+    convListEl.querySelectorAll(".conv-item").forEach(el => el.classList.remove("active"));
+    if (itemEl) itemEl.classList.add("active");
+  } catch (e) { /* 静默降级 */ }
+}
+
+document.getElementById("new-chat").addEventListener("click", () => {
+  sessionId = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random()));
+  chatEl.innerHTML = "";
+  convListEl.querySelectorAll(".conv-item").forEach(el => el.classList.remove("active"));
+  loadConversations();
+});
+
+loadConversations();
 </script>
 </body>
 </html>

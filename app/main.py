@@ -6,6 +6,7 @@ from fastapi.responses import FileResponse
 
 from app.api.chat import router
 from app.api.kb import router as kb_router
+from app.api.context import router as context_router
 
 
 @asynccontextmanager
@@ -26,6 +27,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="mewhelp", version="0.1.0", lifespan=lifespan)
 app.include_router(router)
 app.include_router(kb_router)
+app.include_router(context_router)
 
 
 @app.get("/")
