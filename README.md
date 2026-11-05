@@ -15,6 +15,7 @@
 | Ch05 | LangGraph 七节点 Workflow（coref → intent → route → retrieval/gate/agent → logging）+ checkpointer 跨轮持久化 + trace 落库 | `docs/ch05-spec.md` |
 | Ch06 | 分流器正式版：指代消解+改写合一、八类意图+其他+双层模型、退款退货/售后确定性子流程（order_inject → policy_search → agent_refund）、槽位暂停-恢复（订单选择器）、Query 扩写检索 | `docs/ch06-spec.md` |
 | Ch07 | 会话上下文管理：三层结构（层1原文/层2截短/层3异步梗概摘要）+ 锚点只挪 id 不搬数据 + 预算从窗口倒推 + model_ctx/history_ctx 可观测 + 前端会话侧栏 | `docs/ch07-spec.md` |
+| Ch08 | 即插即用工具系统：统一注册中心（内置+MCP 动态发现）+ JSON Schema 校验拦截回灌 + 写权限把门（interrupt 确认流）+ 统一执行引擎（超时/分诊重试/净化/审计 fail-open）+ 两个自建 MCP Server（物流/售后, Streamable HTTP）+ LangGraph interrupt 建单确认 | `docs/ch08-spec.md` |
 
 ## 快速开始
 
