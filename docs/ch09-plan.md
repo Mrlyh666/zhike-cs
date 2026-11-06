@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - `tickets.status` 枚举扩为 `open/processing/resolved/csat_pending`(SQLAlchemy Enum 同步改,MySQL DDL 存档对齐)
-- 评分校验在 API 层:pydantic `Field(ge=1, le=5)`,越界 400;模型层不加约束
+- 评分/参数校验交给 pydantic(`Field(ge=1, le=5)`、`Literal`),校验失败走 FastAPI 标准 **422**(修订:原计划 400 与框架默认冲突,不加全局 handler);模型层不加约束
 - `csat_surveys.conversation_id` 必填、`ticket_id` 可空(FK → tickets.ticket_no ON DELETE SET NULL)
 - 状态机回退:提交评价时 `csat_pending` → 原态(open→resolved / processing→processing);需记录原态 → 用「评价提交时查 ticket 当前 status 为 csat_pending 则回 processing」+ open 态点未解决置 csat_pending 时在 reason 无处记录 → **简化裁定:csat_pending 一律回 processing,open 态的工单评价场景视为已处理**(spec §6.2 行为的收紧,见 T2 接口定义)
 - 追询问卷不阻塞对话(浮层可关闭,关闭不落库)

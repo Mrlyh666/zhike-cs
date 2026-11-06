@@ -1,0 +1,65 @@
+"""Ch09 CSAT:工单反馈标记 + 满意度问卷提交(spec §6)。
+
+状态机(T1/T2 共用):
+  👍 resolved → resolved(任意态直达,幂等)
+  👎 unresolved → open/processing → csat_pending;resolved 保持;csat_pending 保持
+  问卷提交 → csat_pending 一律回 processing;其他态不动(评价历史仍落行)
+"""
+from typing import Literal
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, Field
+
+from app.db.models import CsatSurvey, Ticket
+from app.db.session import SessionLocal
+
+router = APIRouter(tags=["csat"])
+
+
+class FeedbackAction(BaseModel):
+    action: Literal["resolved", "unresolved"]
+
+
+class SurveyReq(BaseModel):
+    conversation_id: int
+    ticket_id: int | None = None
+    score: int = Field(ge=1, le=5)
+    comment: str | None = None
+
+
+@router.post("/api/tickets/{ticket_no}/feedback")
+def ticket_feedback(ticket_no: int, req: FeedbackAction) -> dict:
+    """工单满意度反馈标记(Ch07 前端 👍/👎 接后端)。"""
+    with SessionLocal() as session:
+        ticket = session.get(Ticket, ticket_no)
+        if ticket is None:
+            raise HTTPException(status_code=404, detail="ticket not found")
+        if req.action == "resolved":
+            ticket.status = "resolved"  # 任意态直达 resolved(含 csat_pending 回退)
+        elif ticket.status not in ("resolved", "csat_pending"):
+            ticket.status = "csat_pending"  # resolved/csat_pending 态 👎 保持原态
+        session.commit()
+        return {"ticket_no": ticket.ticket_no, "status": ticket.status}
+
+
+@router.post("/api/csat/survey", status_code=201)
+def submit_survey(req: SurveyReq) -> dict:
+    """满意度问卷提交:落独立调查表;csat_pending 工单回 processing。"""
+    with SessionLocal() as session:
+        ticket = None
+        if req.ticket_id is not None:
+            ticket = session.get(Ticket, req.ticket_id)
+            if ticket is None:
+                raise HTTPException(status_code=404, detail="ticket not found")
+        survey = CsatSurvey(
+            conversation_id=req.conversation_id,
+            ticket_id=req.ticket_id,
+            score=req.score,
+            comment=req.comment,
+        )
+        session.add(survey)
+        if ticket is not None and ticket.status == "csat_pending":
+            ticket.status = "processing"  # 评价过的工单回处理中(裁定见 plan Global Constraints)
+        session.commit()
+        session.refresh(survey)
+        return {"survey_id": survey.id}

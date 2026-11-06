@@ -8,6 +8,7 @@ from app.api.chat import router
 from app.api.kb import router as kb_router
 from app.api.context import router as context_router
 from app.api.tools_api import router as tools_router
+from app.api.csat import router as csat_router
 
 
 @asynccontextmanager
@@ -55,6 +56,7 @@ app.include_router(router)
 app.include_router(kb_router)
 app.include_router(context_router)
 app.include_router(tools_router)
+app.include_router(csat_router)
 
 
 @app.get("/")
