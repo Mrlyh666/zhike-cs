@@ -61,7 +61,29 @@ class Ticket(Base):
     conversation_id: Mapped[int] = mapped_column(ForeignKey("conversations.id"))
     description: Mapped[str] = mapped_column(Text)
     ticket_type: Mapped[str] = mapped_column(String(64))
-    status: Mapped[str] = mapped_column(Enum("open", "processing", "resolved"), default="open")
+    # Ch09: +csat_pending 临时态(用户点未解决待评价);评价提交后回 processing
+    status: Mapped[str] = mapped_column(
+        Enum("open", "processing", "resolved", "csat_pending"), default="open"
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class CsatSurvey(Base):
+    """Ch09 满意度调查独立表(spec §5.1);与 tickets 生命周期解耦,长期留存。
+
+    ticket_id 可空:无工单的闲聊会话也可反馈;FK ON DELETE SET NULL。
+    score 由 API 层 pydantic 校验 1-5,模型层不加约束(方便脏数据排查)。
+    """
+
+    __tablename__ = "csat_surveys"
+
+    id: Mapped[int] = mapped_column(_BIGINT, primary_key=True, autoincrement=True)
+    conversation_id: Mapped[int] = mapped_column(_BIGINT)
+    ticket_id: Mapped[int | None] = mapped_column(
+        _BIGINT, ForeignKey("tickets.ticket_no"), nullable=True
+    )
+    score: Mapped[int] = mapped_column(Integer)
+    comment: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
 
