@@ -86,6 +86,14 @@ curl -N -X POST http://localhost:8000/chat \
 # 工具清单查看（Ch08 验收 3：Server 加了新工具后 POST /api/tools/refresh 即出现）
 curl http://localhost:8000/api/tools
 
+# 满意度反馈（Ch09）：👎 置工单待评价 → 提交 3 星问卷 → 工单回处理中
+curl -X POST http://localhost:8000/api/tickets/1/feedback \
+  -H "Content-Type: application/json" \
+  -d '{"action":"unresolved"}'
+curl -X POST http://localhost:8000/api/csat/survey \
+  -H "Content-Type: application/json" \
+  -d '{"ticket_id":1,"score":3,"comment":"回复不够详细"}'
+
 ## 测试
 
 ```bash
