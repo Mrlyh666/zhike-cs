@@ -339,14 +339,14 @@
   #conv-list::-webkit-scrollbar-track { background: var(--wood-dark); }
   #conv-list::-webkit-scrollbar-thumb { background: var(--orange); border: 2px solid var(--wood-dark); }
   .conv-item {
-    border: 2px solid var(--wood-dark); border-radius: 8px; padding: 8px 10px;
-    background: rgba(245,238,218,.85); cursor: pointer; font-size: 13.5px;
-    line-height: 1.5; overflow: hidden;
-    transition: transform .15s, filter .15s;
+    border: 2px solid var(--wood-dark); border-radius: 10px; padding: 12px 14px;
+    background: rgba(245,238,218,.85); cursor: pointer; font-size: 14px;
+    line-height: 1.55; overflow: hidden;
+    transition: transform .15s, filter .15s, box-shadow .15s;
     animation: conv-in .25s ease both;
   }
   @keyframes conv-in { from { opacity: 0; transform: translateX(-8px); } to { opacity: 1; transform: none; } }
-  .conv-item:hover { filter: brightness(1.05); transform: translateX(2px); }
+  .conv-item:hover { filter: brightness(1.05); transform: translateX(2px); box-shadow: 0 2px 6px rgba(90,60,20,.18); }
   .conv-item.active { outline: 2px solid #6e9652; background: #fffbe9; }
   /* 首问三行省略(用户反馈两行看不全) */
   .conv-item .cq {
@@ -354,7 +354,7 @@
     display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
     overflow: hidden; word-break: break-all;
   }
-  .conv-item .cm { color: #7a5a30; display: flex; align-items: center; gap: 5px; flex-wrap: wrap; margin-top: 2px; }
+  .conv-item .cm { color: #7a5a30; display: flex; align-items: center; gap: 5px; flex-wrap: wrap; margin-top: 5px; font-size: 12.5px; }
   .conv-item .badge {
     display: inline-block; padding: 0 6px; border-radius: 7px; font-size: 11px;
     line-height: 18px; border: 1px solid transparent;
