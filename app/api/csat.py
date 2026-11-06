@@ -73,6 +73,14 @@ def submit_survey(req: SurveyReq) -> dict:
         session.add(survey)
         if ticket is not None and ticket.status == "csat_pending":
             ticket.status = "processing"  # 评价过的工单回处理中(裁定见 plan Global Constraints)
+        # Ch09 T3:user_feedback 入口——低分评价把该轮用户问题送进飞轮问题池;
+        # 用户原话用工单 description(建单时的原始诉求),快照尽力回捞此处为 None(问卷链路无 State)
+        if ticket is not None and req.score <= 3:
+            from app.db.pool import add_low_confidence_question
+            add_low_confidence_question(
+                ticket.description, "用户反馈未解决",
+                conversation_id=conv_id, source="user_feedback",
+            )
         session.commit()
         session.refresh(survey)
         return {"survey_id": survey.id}

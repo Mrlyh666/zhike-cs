@@ -149,3 +149,33 @@ def test_survey_conversation_id_from_ticket():
 def test_survey_no_conversation_no_ticket_422():
     """两者皆缺 → 422(无归属)。"""
     assert _survey(conv_id=None, ticket_id=None, score=3).status_code == 422
+
+
+# ── T3: user_feedback 入口(问卷 score<=3 落池) ────────────────
+
+def test_survey_low_score_enters_pool():
+    """验收 4 前半: score<=3 的问卷把该轮用户问题落池(source=user_feedback)。"""
+    from sqlalchemy import select
+    from app.db.models import LowConfidenceQuestion
+    from app.db.session import SessionLocal
+    no = _make_ticket("csat_pending")
+    assert _survey(conv_id=None, ticket_id=no, score=2,
+                   comment="没解决我的问题").status_code == 201
+    with SessionLocal() as session:
+        row = session.scalars(
+            select(LowConfidenceQuestion).order_by(LowConfidenceQuestion.id)
+        ).all()
+    assert row and row[-1].source == "user_feedback"
+
+
+def test_survey_high_score_no_pool():
+    """score>=4 满意 → 不落池。"""
+    before = len(_lcq_rows()) if False else 0
+    no = _make_ticket("processing")
+    assert _survey(conv_id=None, ticket_id=no, score=5).status_code == 201
+    from sqlalchemy import func
+    from app.db.models import LowConfidenceQuestion
+    from app.db.session import SessionLocal
+    with SessionLocal() as session:
+        count = session.query(func.count(LowConfidenceQuestion.id)).scalar()
+    assert count == before
