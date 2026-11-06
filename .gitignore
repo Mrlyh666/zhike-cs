@@ -27,3 +27,6 @@ venv/
 .idea/
 .DS_Store
 Thumbs.db
+
+# LangGraph checkpointer 运行时文件(不入库)
+data/checkpoints.db*
