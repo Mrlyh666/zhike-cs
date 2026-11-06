@@ -324,6 +324,15 @@
     font-family: inherit; font-size: 14px;
   }
   .new-chat-btn:hover { filter: brightness(1.05); }
+  /* 会话搜索框: 按首问/用户名过滤 */
+  #conv-search {
+    padding: 5px 8px; border: 2px solid var(--wood-dark); border-radius: 8px;
+    background: var(--beige); color: var(--ink); font-family: inherit; font-size: 13px;
+    outline: none; width: 100%;
+    box-sizing: border-box;
+  }
+  #conv-search:focus { border-color: var(--orange); }
+  #conv-search::placeholder { color: #b09468; }
   #conv-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
   /* 会话列表滚动条: 与聊天区同款木纹橙 */
   #conv-list::-webkit-scrollbar { width: 10px; }
@@ -385,6 +394,7 @@
   <div id="side-mask"></div>
   <aside class="sidebar" id="sidebar">
     <div class="sidebar-head">🗂 会话列表</div>
+    <input id="conv-search" placeholder="🔍 搜索会话…" autocomplete="off">
     <button class="new-chat-btn" id="new-chat">＋ 新对话</button>
     <div id="conv-list"></div>
   </aside>
@@ -878,33 +888,52 @@ function relTime(iso) {
   return iso.slice(5, 10).replace("T", " ");
 }
 
+let convCache = [];  // 最近一次拉到的会话数据(搜索过滤用)
+
 async function loadConversations() {
   // 加载失败静默降级,不影响聊天
   try {
     const resp = await fetch("/api/conversations");
     if (!resp.ok) return;
-    const items = await resp.json();
-    convListEl.innerHTML = "";
-    if (!items.length) {
-      convListEl.innerHTML = `<div class="conv-empty">还没有会话<br>点上方「＋ 新对话」开始吧</div>`;
-      return;
-    }
-    for (const c of items) {
-      const div = document.createElement("div");
-      div.className = "conv-item" + (c.session_id === sessionId ? " active" : "");
-      div.dataset.sid = c.session_id;
-      div.dataset.cid = c.id;
-      const badges =
-        (c.has_summary ? `<span class="badge sum">已摘要</span>` : "") +
-        (c.has_ticket ? `<span class="badge tkt">🎫 有工单</span>` : "");
-      div.innerHTML =
-        `<div class="cq">${esc(c.first_question || "(新会话)")}</div>` +
-        `<div class="cm"><span>${esc(relTime(c.created_at))} · 用户:${esc(c.user)}</span>${badges}</div>`;
-      div.addEventListener("click", () => switchConversation(c.id, c.session_id, div));
-      convListEl.appendChild(div);
-    }
+    convCache = await resp.json();
+    renderConversations();
   } catch (e) { /* 静默降级 */ }
 }
+
+function renderConversations() {
+  // 按搜索框关键词过滤(首问/用户名,不分大小写),空态分"无会话"与"无匹配"两种
+  const kw = (document.getElementById("conv-search").value || "").trim().toLowerCase();
+  const items = kw
+    ? convCache.filter(c =>
+        (c.first_question || "").toLowerCase().includes(kw) ||
+        (c.user || "").toLowerCase().includes(kw))
+    : convCache;
+  convListEl.innerHTML = "";
+  if (!convCache.length) {
+    convListEl.innerHTML = `<div class="conv-empty">还没有会话<br>点上方「＋ 新对话」开始吧</div>`;
+    return;
+  }
+  if (!items.length) {
+    convListEl.innerHTML = `<div class="conv-empty">没有匹配「${esc(kw)}」的会话</div>`;
+    return;
+  }
+  for (const c of items) {
+    const div = document.createElement("div");
+    div.className = "conv-item" + (c.session_id === sessionId ? " active" : "");
+    div.dataset.sid = c.session_id;
+    div.dataset.cid = c.id;
+    const badges =
+      (c.has_summary ? `<span class="badge sum">已摘要</span>` : "") +
+      (c.has_ticket ? `<span class="badge tkt">🎫 有工单</span>` : "");
+    div.innerHTML =
+      `<div class="cq">${esc(c.first_question || "(新会话)")}</div>` +
+      `<div class="cm"><span>${esc(relTime(c.created_at))} · 用户:${esc(c.user)}</span>${badges}</div>`;
+    div.addEventListener("click", () => switchConversation(c.id, c.session_id, div));
+    convListEl.appendChild(div);
+  }
+}
+
+document.getElementById("conv-search").addEventListener("input", renderConversations);
 
 async function switchConversation(cid, sid, itemEl) {
   if (sid === sessionId) return;
