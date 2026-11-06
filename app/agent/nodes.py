@@ -85,7 +85,8 @@ async def agent_refund_node(state) -> dict:
              f"这一单能不能退,给出可否结论与操作指引")
     text, steps, response_messages = await run_agent_loop(
         llm=get_llm(),
-        tools=TOOLS,
+        # Ch08: 绑定注册中心只读清单(内置 + MCP);factory 写工具不进清单
+        tools=get_global_registry().as_list(),
         history=state.get("messages") or [],
         query=query,
         evidence=state.get("refund_policy") or [],
@@ -494,7 +495,8 @@ async def agent_node(state) -> dict:
 
     text, steps, response_messages = await run_agent_loop(
         llm=get_llm(),
-        tools=TOOLS,  # C9:只读四件套,不绑 create_ticket
+        # Ch08: 绑定注册中心只读清单(内置 + MCP 动态发现);factory 写工具不进清单(C9)
+        tools=get_global_registry().as_list(),
         history=history,
         query=state["resolved_query"],
         evidence=state.get("evidence") or [],
@@ -691,7 +693,11 @@ async def ticket_check_node(state) -> dict:
         writer({"type": "content", "text": followup})
         return {"agent_text": followup, "ticket_check_result": None}
 
-    # 信息齐: 存 check 结果到 state(幂等:interrupt 恢复后不重跑 LLM)
+    # 信息齐: 推 preview 帧(check 节点只在首跑执行一次,confirm 节点恢复重跑不重复推)
+    writer({"type": "ticket_preview",
+            "ticket_type": check.get("ticket_type", "商品问题"),
+            "description": check.get("description", "")})
+    # 存 check 结果到 state(幂等:interrupt 恢复后不重跑 LLM)
     return {"ticket_check_result": check}
 
 
@@ -710,15 +716,12 @@ async def ticket_confirm_node(state) -> dict:
     if state.get("agent_text"):
         return {}
 
-    # 推 preview 帧 + interrupt
+    # interrupt(preview 帧已由 check 节点推过,这里只挂起等前端确认)
     preview = {
         "type": "ticket_preview",
         "ticket_type": check.get("ticket_type", "商品问题"),
         "description": check.get("description", ""),
     }
-    writer({"type": "ticket_preview",
-            "ticket_type": preview["ticket_type"],
-            "description": preview["description"]})
     resume_val = interrupt(preview)
 
     action = (resume_val or {}).get("action", "cancel")

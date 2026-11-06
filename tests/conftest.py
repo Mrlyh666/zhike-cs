@@ -28,12 +28,13 @@ def _builtin_tools_registered():
         get_global_registry,
         init_global_registry,
     )
-    from app.tools.ecommerce import query_logistics, query_order, query_product
+    from app.tools.ecommerce import query_order, query_product
     from app.tools.faq import query_faq
     from app.tools.ticket import make_create_ticket_tool
 
     reg = ToolRegistry()
-    for t in (query_order, query_product, query_logistics, query_faq):
+    # Ch08: query_logistics 下线(物流走 mcp:logistics),与生产 lifespan 登记一致
+    for t in (query_order, query_product, query_faq):
         reg.register(t, source="builtin")
     reg.register_factory(
         "create_ticket", lambda cid: make_create_ticket_tool(cid or 0),

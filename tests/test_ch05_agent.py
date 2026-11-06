@@ -43,7 +43,8 @@ class MultiStepLLM:
             yield _chunk("", tool_call_chunks=[frags[1]])
             yield _chunk("", tool_call_chunks=[frags[2]])
         elif self.n == 2:
-            _id, frags = _tc("query_logistics", json.dumps({"order_id": "1001"}, ensure_ascii=False), "c2")
+            # Ch08: query_logistics 下线(物流走 mcp:logistics),多步桩改查商品
+            _id, frags = _tc("query_product", json.dumps({"product_id": "1001"}, ensure_ascii=False), "c2")
             for f in frags:
                 yield _chunk("", tool_call_chunks=[f])
         else:
@@ -62,7 +63,7 @@ async def test_react_multi_step_and_handoff_marker(monkeypatch):
                                 stream_mode="custom"):
         frames.append(part)
     tools = [f["name"] for f in frames if f.get("type") == "tool"]
-    assert tools == ["query_order", "query_logistics"]  # 验收 5:多步
+    assert tools == ["query_order", "query_product"]  # 验收 5:多步
     assert len([f for f in frames if f.get("type") == "content"
                 and "我查下订单" in f["text"]]) == 1  # 空块已跳
     # I5 修复:RF1 判别式——空 content 帧不得存在(否则说明空块没跳过)
@@ -71,9 +72,9 @@ async def test_react_multi_step_and_handoff_marker(monkeypatch):
     order_frame = next(f for f in frames
                        if f.get("type") == "tool" and f["name"] == "query_order")
     assert order_frame["args"] == {"order_id": "1001"}
-    logistics_frame = next(f for f in frames
-                           if f.get("type") == "tool" and f["name"] == "query_logistics")
-    assert logistics_frame["args"] == {"order_id": "1001"}
+    product_frame = next(f for f in frames
+                         if f.get("type") == "tool" and f["name"] == "query_product")
+    assert product_frame["args"] == {"product_id": "1001"}
     hf = [f for f in frames if f.get("type") == "handoff"]
     assert hf and hf[0]["options"] == ["human"]  # 【转人工】标记扫描
 
@@ -168,8 +169,7 @@ async def test_agent_tools_exclude_create_ticket(monkeypatch):
     async for _ in g.astream({"raw_message": "查订单", "conversation_id": None},
                              {"configurable": {"thread_id": "a4"}}, stream_mode="custom"):
         pass
-    assert seen_tools["names"] == ["query_order", "query_product",
-                                    "query_logistics", "query_faq"]
+    assert seen_tools["names"] == ["query_order", "query_product", "query_faq"]
 
 
 @pytest.mark.asyncio

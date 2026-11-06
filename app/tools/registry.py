@@ -10,12 +10,13 @@ import json
 
 from langchain_core.tools import BaseTool
 
-from app.tools.ecommerce import query_logistics, query_order, query_product
+from app.tools.ecommerce import query_order, query_product
 from app.tools.faq import query_faq
 from app.tools.ticket import make_create_ticket_tool
 
 # 模块级只读工具注册表(固定顺序,勿改动)
-TOOLS: list[BaseTool] = [query_order, query_product, query_logistics, query_faq]
+# Ch08: query_logistics 下线,物流查询由 mcp:logistics Server 接管(spec §9)
+TOOLS: list[BaseTool] = [query_order, query_product, query_faq]
 
 _TOOL_TIMEOUT_SECONDS = 5
 # Ch04:query_faq 管线含 LLM 改写(思考模型可达 30s+)+embed+Milvus+rerank,15s 已不够(实测 ~36s)

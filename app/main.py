@@ -20,12 +20,13 @@ async def lifespan(app: FastAPI):
 
     # Ch08: 注册中心 + MCP 动态发现
     from app.tools.registry import ToolRegistry, init_global_registry
-    from app.tools.ecommerce import query_order, query_product, query_logistics
+    from app.tools.ecommerce import query_order, query_product
     from app.tools.faq import query_faq
     from app.tools.ticket import make_create_ticket_tool
 
     registry = ToolRegistry()
-    for t in (query_order, query_product, query_logistics, query_faq):
+    # Ch08: query_logistics 下线,物流查询由 mcp:logistics Server 接管(spec §9)
+    for t in (query_order, query_product, query_faq):
         registry.register(t, source="builtin")
     registry.register_factory(
         "create_ticket", lambda cid: make_create_ticket_tool(cid or 0), source="builtin"

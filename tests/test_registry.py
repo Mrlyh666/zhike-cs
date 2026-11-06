@@ -33,9 +33,10 @@ def _stub(**kwargs) -> _StubTool:
     return _StubTool(**kwargs)
 
 
-def test_tools_registry_contains_exactly_4_readonly_tools():
+def test_tools_registry_contains_exactly_3_readonly_tools():
+    # Ch08: query_logistics 下线,物流查询由 mcp:logistics Server 接管(spec §9)
     names = [t.name for t in TOOLS]
-    assert names == ["query_order", "query_product", "query_logistics", "query_faq"]
+    assert names == ["query_order", "query_product", "query_faq"]
 
 
 def test_build_request_tools_appends_create_ticket():

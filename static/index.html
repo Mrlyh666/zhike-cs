@@ -766,6 +766,8 @@ form.addEventListener("submit", async (e) => {
     busy = false;
     sendBtn.disabled = false;
     input.focus();
+    // Ch07:本轮对话落库后刷新侧栏(新会话入列/首问更新),否则新会话"消失"
+    loadConversations();
   }
 });
 
