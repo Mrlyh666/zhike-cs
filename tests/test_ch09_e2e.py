@@ -13,10 +13,13 @@ def _tables():
 
 
 def _make_ticket(status: str = "open") -> int:
-    from app.db.models import Ticket
+    from app.db.models import Conversation, Ticket
     from app.db.session import SessionLocal
     with SessionLocal() as session:
-        t = Ticket(conversation_id=7, description="e2e 工单",
+        conv = Conversation(session_id=f"ch09e2e-{status}-{id(status)}", user="e2e用户")
+        session.add(conv)
+        session.flush()
+        t = Ticket(conversation_id=conv.id, description="e2e 工单",
                    ticket_type="after_sales", status=status)
         session.add(t)
         session.commit()

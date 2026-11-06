@@ -13,11 +13,14 @@ def _tables():
 
 
 def _make_ticket(status: str = "processing") -> int:
-    """造一个指定状态的工单,返回 ticket_no。"""
-    from app.db.models import Ticket
+    """造一个指定状态的工单(先建会话行满足 FK),返回 ticket_no。"""
+    from app.db.models import Conversation, Ticket
     from app.db.session import SessionLocal
     with SessionLocal() as session:
-        t = Ticket(conversation_id=1, description="测试工单",
+        conv = Conversation(session_id=f"ch09-{status}-{id(status)}", user="测试用户")
+        session.add(conv)
+        session.flush()
+        t = Ticket(conversation_id=conv.id, description="测试工单",
                    ticket_type="after_sales", status=status)
         session.add(t)
         session.commit()
