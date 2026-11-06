@@ -130,3 +130,19 @@ def test_survey_no_ticket_ok():
     """闲聊会话无工单也可反馈,ticket_id 可空。"""
     resp = _survey(conv_id=42, ticket_id=None, score=5)
     assert resp.status_code == 201
+
+
+def test_survey_conversation_id_from_ticket():
+    """T4 裁定:前端只有 sessionId,conversation_id 缺省时从工单行反查。"""
+    no = _make_ticket("processing")  # 工单挂 conversation_id=1
+    resp = _survey(conv_id=None, ticket_id=no, score=4)
+    assert resp.status_code == 201
+    from app.db.models import CsatSurvey
+    from app.db.session import SessionLocal
+    with SessionLocal() as session:
+        assert session.query(CsatSurvey).one().conversation_id == 1
+
+
+def test_survey_no_conversation_no_ticket_422():
+    """两者皆缺 → 422(无归属)。"""
+    assert _survey(conv_id=None, ticket_id=None, score=3).status_code == 422

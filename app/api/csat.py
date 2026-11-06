@@ -21,7 +21,9 @@ class FeedbackAction(BaseModel):
 
 
 class SurveyReq(BaseModel):
-    conversation_id: int
+    # Ch09 T4 裁定:conversation_id 可选——前端只有 sessionId(UUID)拿不到 DB id;
+    # ticket_id 给了就后端从工单行取;两者都缺才 422
+    conversation_id: int | None = None
     ticket_id: int | None = None
     score: int = Field(ge=1, le=5)
     comment: str | None = None
@@ -44,15 +46,26 @@ def ticket_feedback(ticket_no: int, req: FeedbackAction) -> dict:
 
 @router.post("/api/csat/survey", status_code=201)
 def submit_survey(req: SurveyReq) -> dict:
-    """满意度问卷提交:落独立调查表;csat_pending 工单回 processing。"""
+    """满意度问卷提交:落独立调查表;csat_pending 工单回 processing。
+
+    conversation_id 兜底链:显式传入 > ticket 行反查;两者皆缺 422。
+    """
     with SessionLocal() as session:
         ticket = None
         if req.ticket_id is not None:
             ticket = session.get(Ticket, req.ticket_id)
             if ticket is None:
                 raise HTTPException(status_code=404, detail="ticket not found")
+        conv_id = req.conversation_id
+        if conv_id is None:
+            if ticket is None:
+                raise HTTPException(
+                    status_code=422,
+                    detail="conversation_id required when ticket_id absent",
+                )
+            conv_id = ticket.conversation_id
         survey = CsatSurvey(
-            conversation_id=req.conversation_id,
+            conversation_id=conv_id,
             ticket_id=req.ticket_id,
             score=req.score,
             comment=req.comment,

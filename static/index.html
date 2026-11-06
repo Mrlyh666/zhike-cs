@@ -161,6 +161,35 @@
   }
   .fb-btn:disabled { cursor: not-allowed; opacity: .45; }
   .fb-btn.picked { background: #ffe6bd; opacity: 1; }
+  /* Ch09 追询问卷浮层:固定居中,复用退款表单的木牌风 */
+  .csat-pop {
+    position: fixed; z-index: 99; top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    width: min(360px, calc(100vw - 32px));
+    background: #fffaf0; border: 3px solid #b98d54; border-radius: 12px;
+    padding: 18px; box-shadow: 0 6px 0 rgba(0,0,0,.25);
+  }
+  .csat-title { font-size: 15px; font-weight: 700; color: #6b4c1e; margin-bottom: 12px; text-align: center; }
+  .csat-stars { display: flex; gap: 6px; justify-content: center; margin-bottom: 12px; flex-wrap: wrap; }
+  .csat-star {
+    font-size: 12px; padding: 6px 8px; border-radius: 8px;
+    border: 2px solid var(--wood-dark, #835626); background: #f5eeda;
+    cursor: pointer; font-family: inherit;
+  }
+  .csat-star.picked { background: #ffe6bd; outline: 2px solid #e8a33d; }
+  .csat-comment {
+    width: 100%; box-sizing: border-box; height: 64px; resize: vertical;
+    border: 2px solid #b98d54; border-radius: 8px; padding: 8px;
+    font-family: inherit; font-size: 13px; margin-bottom: 12px;
+  }
+  .csat-actions { display: flex; gap: 10px; justify-content: flex-end; }
+  .csat-submit, .csat-close {
+    padding: 6px 16px; border-radius: 6px; border: 2px solid #4e3421;
+    cursor: pointer; font-family: inherit; font-size: 13px;
+  }
+  .csat-submit { background: #d9a86a; color: #fff; }
+  .csat-submit:disabled { opacity: .45; cursor: not-allowed; }
+  .csat-close { background: transparent; color: #5d4630; }
   .fb-done { font-size: 12px; color: #8a6a3c; }
   /* Ch05 转人工/建工单双按钮:两个独立按钮,互不绑定 */
   .handoff-row { display: flex; gap: 6px; margin-top: 6px; font-size: 13px; align-items: center; }
@@ -566,8 +595,65 @@ function showCitePop(n, items) {
   pop.style.left = Math.max(8, (innerWidth - r.width) / 2) + "px";
   pop.style.top = Math.max(8, innerHeight - r.height - 24) + "px";
 }
-// 满意度反馈:纯前端状态,点击点亮所选、一次性锁定(不发请求,数据飞轮留 ch09)
-function addFeedback(bubble) {
+// Ch09 满意度反馈:接后端状态机——👍 resolved / 👎 csat_pending+追询问卷
+async function postFeedback(ticketNo, action) {
+  const resp = await fetch(`/api/tickets/${ticketNo}/feedback`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action }),
+  });
+  if (!resp.ok) throw new Error("HTTP " + resp.status);
+  return resp.json();
+}
+
+function showCsatSurvey(ticketNo) {
+  // 追询问卷浮层:1-5 星 + 文字框;可关闭不落库,不阻塞对话
+  const wrap = document.createElement("div");
+  wrap.className = "csat-pop";
+  wrap.innerHTML =
+    `<div class="csat-title">请给这次服务打个分喵~</div>` +
+    `<div class="csat-stars">` +
+      [1,2,3,4,5].map(n => `<button class="csat-star" data-n="${n}">${"⭐".repeat(n)}</button>`).join("") +
+    `</div>` +
+    `<textarea class="csat-comment" placeholder="想对我们说点什么?(可选)"></textarea>` +
+    `<div class="csat-actions">` +
+      `<button class="csat-submit" disabled>提交</button>` +
+      `<button class="csat-close">关闭</button>` +
+    `</div>`;
+  document.body.appendChild(wrap);
+  let score = 0;
+  wrap.querySelectorAll(".csat-star").forEach(btn => {
+    btn.addEventListener("click", () => {
+      score = Number(btn.dataset.n);
+      wrap.querySelectorAll(".csat-star").forEach(b => b.classList.remove("picked"));
+      btn.classList.add("picked");
+      wrap.querySelector(".csat-submit").disabled = false;
+    });
+  });
+  wrap.querySelector(".csat-close").addEventListener("click", () => wrap.remove());
+  wrap.querySelector(".csat-submit").addEventListener("click", async () => {
+    const submitBtn = wrap.querySelector(".csat-submit");
+    submitBtn.disabled = true;
+    try {
+      const resp = await fetch("/api/csat/survey", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ticket_id: ticketNo, score,
+                               comment: wrap.querySelector(".csat-comment").value.trim() || null }),
+      });
+      if (!resp.ok) throw new Error("HTTP " + resp.status);
+      wrap.querySelector(".csat-title").textContent = "感谢反馈喵~";
+      wrap.querySelector(".csat-stars").remove();
+      wrap.querySelector(".csat-comment").remove();
+      wrap.querySelector(".csat-actions").remove();
+      setTimeout(() => wrap.remove(), 1500);
+    } catch (e) {
+      wrap.querySelector(".csat-title").textContent = "提交失败,请稍后再试";
+      submitBtn.disabled = false;
+    }
+  });
+}
+
+function addFeedback(bubble, ticketNo) {
+  if (!ticketNo) return;  // 无工单的轮次不渲染反馈按钮(Review Focus 5)
   const fb = document.createElement("span");
   fb.className = "fb-row";
   const up = document.createElement("button");
@@ -576,13 +662,22 @@ function addFeedback(bubble) {
   down.className = "fb-btn"; down.textContent = "👎";
   const done = document.createElement("span");
   done.className = "fb-done";
-  const pick = (btn, label) => {
+  const pick = async (btn) => {
     up.disabled = down.disabled = true;
     btn.classList.add("picked");
-    done.textContent = "已反馈";
+    const action = btn === up ? "resolved" : "unresolved";
+    try {
+      await postFeedback(ticketNo, action);
+      done.textContent = "已反馈";
+      if (action === "unresolved") showCsatSurvey(ticketNo);  // 👎 → 追询问卷
+    } catch (e) {
+      btn.classList.remove("picked");
+      up.disabled = down.disabled = false;
+      done.textContent = "反馈失败";
+    }
   };
-  up.addEventListener("click", () => pick(up, "👍"));
-  down.addEventListener("click", () => pick(down, "👎"));
+  up.addEventListener("click", () => pick(up));
+  down.addEventListener("click", () => pick(down));
   fb.append(up, down, done);
   bubble.appendChild(fb);
 }
@@ -730,7 +825,8 @@ function renderOrderCards(bubble, frame) {
         refundBtn.addEventListener("click", () => showRefundForm(order.order_id));
         aibubble.appendChild(refundBtn);
       }
-      addFeedback(aibubble);
+      const m1 = atextSpan.textContent.match(/工单 (\d+)/);
+      addFeedback(aibubble, m1 ? Number(m1[1]) : null);
     });
     container.appendChild(card);
   });
@@ -850,7 +946,8 @@ form.addEventListener("submit", async (e) => {
         refundBtn.addEventListener("click", () => showRefundForm(sessionState.lastSelectedOrder));
         bubble.appendChild(refundBtn);
       }
-      addFeedback(bubble);
+      const m2 = full.match(/工单 (\d+)/);
+      addFeedback(bubble, m2 ? Number(m2[1]) : null);
     }
   } catch (err) {
     cursor.remove();
