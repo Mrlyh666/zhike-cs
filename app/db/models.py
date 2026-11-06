@@ -88,7 +88,7 @@ class CsatSurvey(Base):
 
 
 class LowConfidenceQuestion(Base):
-    """低置信度问题池(用户 DDL 权威);本章只 self_check(useful=false)入池,ch09 加归并字段。"""
+    """低置信度问题池(用户 DDL 权威);ch09 加召回快照与归并落点两列。"""
 
     __tablename__ = "low_confidence_questions"
 
@@ -102,6 +102,44 @@ class LowConfidenceQuestion(Base):
         Enum("retrieval_low_conf", "self_check", "user_feedback")
     )
     reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Ch09:落池时召回片段快照(Top5×200字);没走检索为 NULL
+    retrieved_chunks: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    # Ch09:标准化查重后归并到的缺口行;NULL=尚未处理
+    matched_review_id: Mapped[int | None] = mapped_column(_BIGINT, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class ReviewQueue(Base):
+    """Ch09 飞轮待审队列(用户 DDL 权威);一行 = 一个去重后的知识缺口。
+
+    查重命中累加 occurrence_count 不新建行;通过后 approved_answer 走 ch03 落库。
+    """
+
+    __tablename__ = "review_queue"
+
+    id: Mapped[int] = mapped_column(_BIGINT, primary_key=True, autoincrement=True)
+    normalized_question: Mapped[str] = mapped_column(String(512))
+    ai_suggested_answer: Mapped[str | None] = mapped_column(Text, nullable=True)
+    occurrence_count: Mapped[int] = mapped_column(Integer, default=1)
+    review_status: Mapped[str] = mapped_column(
+        Enum("待审", "通过", "驳回"), default="待审"
+    )
+    approved_answer: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, server_default=func.now(), onupdate=func.now()
+    )
+
+
+class EvalRun(Base):
+    """Ch09 评估流水线轮次(用户 DDL 权威);一行 = 一轮,按时间连趋势。"""
+
+    __tablename__ = "eval_runs"
+
+    id: Mapped[int] = mapped_column(_BIGINT, primary_key=True, autoincrement=True)
+    triggered_by: Mapped[str] = mapped_column(Enum("定时", "手动"), default="定时")
+    dataset_size: Mapped[int] = mapped_column(Integer)
+    metrics: Mapped[dict] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
 

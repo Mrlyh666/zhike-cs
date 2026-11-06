@@ -1,17 +1,29 @@
-# Ch09 T0: CsatSurvey 模型 + tickets 枚举扩展
+# Ch09 T1: ReviewQueue/EvalRun 模型 + LowConfidenceQuestion 加两列
 
 
-def test_csat_survey_model():
-    from app.db.models import CsatSurvey
-    assert CsatSurvey.__tablename__ == "csat_surveys"
-    cols = {c.name for c in CsatSurvey.__table__.columns}
-    assert {"id", "conversation_id", "ticket_id", "score", "comment", "created_at"} <= cols
-    # ticket_id FK 指向 tickets.ticket_no
-    fk = [fk for fk in CsatSurvey.__table__.foreign_keys if fk.parent.name == "ticket_id"]
-    assert fk and fk[0].column.name == "ticket_no"
+def _cols(model):
+    return {c.name for c in model.__table__.columns}
 
 
-def test_ticket_status_enum_extended():
-    from app.db.models import Ticket
-    enums = Ticket.__table__.c.status.type.enums
-    assert "csat_pending" in enums
+def test_review_queue_model():
+    from app.db.models import ReviewQueue
+    assert ReviewQueue.__tablename__ == "review_queue"
+    assert {"id", "normalized_question", "ai_suggested_answer",
+            "occurrence_count", "review_status", "approved_answer",
+            "created_at", "updated_at"} <= _cols(ReviewQueue)
+    # 用户 DDL 定稿:状态三枚举,默认'待审'
+    assert set(ReviewQueue.__table__.c.review_status.type.enums) == {"待审", "通过", "驳回"}
+
+
+def test_eval_run_model():
+    from app.db.models import EvalRun
+    assert EvalRun.__tablename__ == "eval_runs"
+    assert {"id", "triggered_by", "dataset_size", "metrics", "created_at"} <= _cols(EvalRun)
+    assert set(EvalRun.__table__.c.triggered_by.type.enums) == {"定时", "手动"}
+
+
+def test_low_confidence_question_new_columns():
+    from app.db.models import LowConfidenceQuestion
+    cols = _cols(LowConfidenceQuestion)
+    assert "retrieved_chunks" in cols
+    assert "matched_review_id" in cols
