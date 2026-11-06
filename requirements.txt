@@ -15,3 +15,6 @@ langgraph-checkpoint-sqlite==3.1.3
 langchain-mcp-adapters>=0.1.0
 jsonschema>=4.20
 mcp>=1.27
+
+# Ch09: Langfuse 可观测(SDK 锁 v2 系匹配自部署 langfuse:2 服务端)
+langfuse>=2.59.0,<3.0
