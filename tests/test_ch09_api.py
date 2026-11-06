@@ -71,3 +71,62 @@ def test_feedback_invalid_action_400():
     """pydantic/FastAPI 请求校验失败走标准 422(裁定见 plan 修订)。"""
     no = _make_ticket("open")
     assert _feedback(no, "meh").status_code == 422
+
+
+# ── T2: POST /api/csat/survey ────────────────────────────────
+
+def _survey(conv_id: int = 1, ticket_id: int | None = None,
+            score: int = 3, comment: str | None = None):
+    from fastapi.testclient import TestClient
+    from app.main import app
+    client = TestClient(app)
+    return client.post("/api/csat/survey", json={
+        "conversation_id": conv_id, "ticket_id": ticket_id,
+        "score": score, "comment": comment,
+    })
+
+
+def _survey_count() -> int:
+    from sqlalchemy import func
+    from app.db.models import CsatSurvey
+    from app.db.session import SessionLocal
+    with SessionLocal() as session:
+        return session.query(func.count(CsatSurvey.id)).scalar()
+
+
+def test_survey_creates_row_and_reverts_ticket():
+    no = _make_ticket("csat_pending")
+    resp = _survey(ticket_id=no, score=3, comment="客服回复太快")
+    assert resp.status_code == 201
+    assert resp.json()["survey_id"] > 0
+    assert _status_of(no) == "processing"  # 评价后回处理中
+    assert _survey_count() == 1
+
+
+def test_survey_score_out_of_range_400():
+    """Review Focus 1: score 越界三例 → pydantic 校验 422。"""
+    assert _survey(score=0).status_code == 422
+    assert _survey(score=6).status_code == 422
+    assert _survey(score="abc").status_code == 422
+    assert _survey_count() == 0
+
+
+def test_survey_unknown_ticket_404_no_orphan():
+    """Review Focus 2: ticket 不存在 → 404,不落孤儿调查行。"""
+    assert _survey(ticket_id=99999).status_code == 404
+    assert _survey_count() == 0
+
+
+def test_survey_double_submit_appends_and_idempotent_ticket():
+    """Review Focus 3: 重复评价 → 历史保留两行,工单状态幂等。"""
+    no = _make_ticket("csat_pending")
+    assert _survey(ticket_id=no, score=2).status_code == 201
+    assert _survey(ticket_id=no, score=4).status_code == 201
+    assert _survey_count() == 2
+    assert _status_of(no) == "processing"  # 首次已回退,二次不再变
+
+
+def test_survey_no_ticket_ok():
+    """闲聊会话无工单也可反馈,ticket_id 可空。"""
+    resp = _survey(conv_id=42, ticket_id=None, score=5)
+    assert resp.status_code == 201
