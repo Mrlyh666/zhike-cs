@@ -288,6 +288,25 @@
   #send:active:not(:disabled) { transform: translateY(3px); box-shadow: 0 1px 0 var(--wood-dark), inset 0 2px 0 rgba(255,255,255,.45); }
   #send:disabled { filter: grayscale(.6); cursor: not-allowed; }
   .hint { text-align: center; font-size: 12px; color: #e8cfa0; padding-bottom: 8px; background: #835626; }
+  /* 回到底部浮钮: 用户上翻阅读时出现 */
+  #jump-bottom {
+    position: absolute; right: 26px; bottom: 96px; z-index: 5;
+    width: 38px; height: 38px; border-radius: 50%;
+    border: 3px solid var(--wood-dark); cursor: pointer;
+    background: var(--beige); color: var(--ink); font-size: 18px;
+    box-shadow: 0 3px 0 rgba(0,0,0,.25);
+    align-items: center; justify-content: center;
+    font-family: inherit;
+  }
+  #jump-bottom:hover { filter: brightness(1.05); }
+  /* 气泡时间戳: hover 显示(纯前端记录) */
+  .bubble.has-time { position: relative; }
+  .bubble.has-time:hover::after {
+    content: attr(data-time);
+    position: absolute; top: -22px; right: 0;
+    font-size: 11px; color: #fff; background: rgba(78,52,33,.85);
+    padding: 1px 7px; border-radius: 6px; white-space: nowrap;
+  }
   /* Ch07 会话侧栏:与主窗并排的木牌列表 */
   .layout { display: flex; align-items: stretch; gap: 12px; margin: 24px 12px; height: calc(100vh - 48px); }
   body > .layout > .game-frame { margin: 0; height: auto; }
@@ -306,27 +325,72 @@
   }
   .new-chat-btn:hover { filter: brightness(1.05); }
   #conv-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+  /* 会话列表滚动条: 与聊天区同款木纹橙 */
+  #conv-list::-webkit-scrollbar { width: 10px; }
+  #conv-list::-webkit-scrollbar-track { background: var(--wood-dark); }
+  #conv-list::-webkit-scrollbar-thumb { background: var(--orange); border: 2px solid var(--wood-dark); }
   .conv-item {
     border: 2px solid var(--wood-dark); border-radius: 8px; padding: 6px 8px;
     background: rgba(245,238,218,.85); cursor: pointer; font-size: 12px;
     line-height: 1.4; overflow: hidden;
+    transition: transform .15s, filter .15s;
+    animation: conv-in .25s ease both;
   }
-  .conv-item:hover { filter: brightness(1.03); }
+  @keyframes conv-in { from { opacity: 0; transform: translateX(-8px); } to { opacity: 1; transform: none; } }
+  .conv-item:hover { filter: brightness(1.05); transform: translateX(2px); }
   .conv-item.active { outline: 2px solid #6e9652; background: #fffbe9; }
-  .conv-item .cq { font-weight: bold; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
-  .conv-item .cm { color: #7a5a30; }
-  @media (max-width: 900px) { .layout { margin: 12px 6px; height: calc(100vh - 24px); } .sidebar { display: none; } }
+  /* 首问两行省略(原单行看不全) */
+  .conv-item .cq {
+    font-weight: bold;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+    overflow: hidden; word-break: break-all;
+  }
+  .conv-item .cm { color: #7a5a30; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+  .conv-item .badge {
+    display: inline-block; padding: 0 5px; border-radius: 6px; font-size: 10px;
+    line-height: 16px; border: 1px solid transparent;
+  }
+  .badge.sum { background: #e4efd8; color: #4c6e2f; border-color: #6e9652; }
+  .badge.tkt { background: #fbe6c8; color: #8a5a10; border-color: #d9a86a; }
+  .conv-empty {
+    text-align: center; color: #8a6a3c; font-size: 12px;
+    padding: 18px 6px; opacity: .8; line-height: 1.6;
+  }
+  /* 小屏抽屉:侧栏从左侧滑入(原 display:none 改为可唤起,手机也能切会话) */
+  #menu-btn {
+    display: none;
+    border: 2px solid var(--wood-dark); border-radius: 8px; padding: 4px 10px;
+    background: var(--beige); color: var(--ink); cursor: pointer;
+    font-family: inherit; font-size: 18px; line-height: 1;
+  }
+  #side-mask { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.35); z-index: 8; }
+  @media (max-width: 900px) {
+    .layout { margin: 12px 6px; height: calc(100vh - 24px); }
+    #menu-btn { display: inline-block; }
+    .sidebar {
+      position: fixed; left: 0; top: 0; bottom: 0; z-index: 9;
+      width: 250px; margin: 0; border-radius: 0 14px 14px 0;
+      transform: translateX(-110%); transition: transform .22s ease;
+      display: flex; flex-direction: column; padding: 10px; gap: 8px; overflow: hidden;
+      background: linear-gradient(180deg, var(--wood-top) 0%, var(--wood-light) 40%, var(--wood-mid) 100%);
+      border: 4px solid var(--wood-dark);
+    }
+    .sidebar.open { transform: translateX(0); }
+    body.side-open #side-mask { display: block; }
+  }
 </style>
 </head>
 <body>
 <div class="layout">
-  <aside class="sidebar">
+  <div id="side-mask"></div>
+  <aside class="sidebar" id="sidebar">
     <div class="sidebar-head">🗂 会话列表</div>
     <button class="new-chat-btn" id="new-chat">＋ 新对话</button>
     <div id="conv-list"></div>
   </aside>
   <div class="game-frame">
     <header>
+      <button id="menu-btn" title="会话列表">☰</button>
       <div class="avatar">🐱</div>
       <div>
         <h1>喵帮忙客服小助手</h1>
@@ -335,6 +399,7 @@
       <a href="/kb" id="nav-kb" title="知识库运维台">知识库</a>
     </header>
     <div id="chat"></div>
+    <button id="jump-bottom" title="回到底部" style="display:none">↓</button>
     <form id="form">
       <input id="input" autocomplete="off" placeholder="输入你的问题…(Enter 发送)">
       <button id="send" type="submit">发送</button>
@@ -373,15 +438,34 @@ let busy = false;
 // Ch06 会话状态:退款流程辅助
 const sessionState = { lastSelectedOrder: null, lastRefundQuery: null };
 
+// 智能滚动: 用户本就在底部附近才自动跟随,上翻阅读时不拽回
+const NEAR_BOTTOM_PX = 80;
+function isNearBottom() {
+  return chatEl.scrollHeight - chatEl.scrollTop - chatEl.clientHeight < NEAR_BOTTOM_PX;
+}
+function smartScroll() {
+  if (isNearBottom()) chatEl.scrollTop = chatEl.scrollHeight;
+  updateJumpBtn();
+}
+function updateJumpBtn() {
+  const btn = document.getElementById("jump-bottom");
+  if (!btn) return;
+  btn.style.display = isNearBottom() ? "none" : "flex";
+}
+
 function addBubble(role, text = "") {
   const row = document.createElement("div");
   row.className = "row " + role;
   const bubble = document.createElement("div");
   bubble.className = "bubble";
   bubble.textContent = text;
+  // 气泡时间戳:hover 显示(纯前端记录,不依赖后端)
+  const now = new Date();
+  bubble.dataset.time = now.toTimeString().slice(0, 5);
+  bubble.classList.add("has-time");
   row.appendChild(bubble);
   chatEl.appendChild(row);
-  chatEl.scrollTop = chatEl.scrollHeight;
+  smartScroll();
   return bubble;
 }
 
@@ -393,7 +477,7 @@ function typeInto(bubble, fullText, onDone) {
     const step = Math.max(1, Math.ceil(fullText.length / 120));
     shown = Math.min(fullText.length, shown + step);
     bubble.textContent = fullText.slice(0, shown);
-    chatEl.scrollTop = chatEl.scrollHeight;
+    smartScroll();
     setTimeout(tick, 18);
   })();
 }
@@ -554,7 +638,7 @@ function renderTicketPreview(bubble, preview) {
       `<button class="tp-btn tp-cancel">❌ 取消</button>` +
     `</div>`;
   bubble.appendChild(card);
-  chatEl.scrollTop = chatEl.scrollHeight;
+  smartScroll();
 
   card.querySelector(".tp-confirm").addEventListener("click", async () => {
     card.querySelectorAll(".tp-btn").forEach(b => b.disabled = true);
@@ -564,7 +648,7 @@ function renderTicketPreview(bubble, preview) {
     b.appendChild(ts);
     let txt = "";
     try {
-      txt = await streamChat("", (d) => { txt += d; ts.textContent = txt; chatEl.scrollTop = chatEl.scrollHeight; },
+      txt = await streamChat("", (d) => { txt += d; ts.textContent = txt; smartScroll(); },
         () => {}, (f) => { if (f.ticketPreview) renderTicketPreview(b, f.ticketPreview); }, { ticket: "confirm" });
       if (!txt.trim()) ts.textContent = "已提交，处理中…";
     } catch (e) {
@@ -580,7 +664,7 @@ function renderTicketPreview(bubble, preview) {
     b.appendChild(ts);
     let txt = "";
     try {
-      txt = await streamChat("", (d) => { txt += d; ts.textContent = txt; chatEl.scrollTop = chatEl.scrollHeight; },
+      txt = await streamChat("", (d) => { txt += d; ts.textContent = txt; smartScroll(); },
         () => {}, (f) => { if (f.ticketPreview) renderTicketPreview(b, f.ticketPreview); }, { ticket: "cancel" });
       if (!txt.trim()) ts.textContent = "已取消";
     } catch (e) {
@@ -626,7 +710,7 @@ function renderOrderCards(bubble, frame) {
       await streamChat("已选择订单 " + order.order_id, (delta) => {
         atextSpan.textContent += delta;
         atextSpan.appendChild(acursor);
-        chatEl.scrollTop = chatEl.scrollHeight;
+        smartScroll();
       }, () => {}, () => {}, resumeData);
       acursor.remove();
       if (/退货|退款/.test(atextSpan.textContent)) {
@@ -641,7 +725,7 @@ function renderOrderCards(bubble, frame) {
     container.appendChild(card);
   });
   bubble.appendChild(container);
-  chatEl.scrollTop = chatEl.scrollHeight;
+  smartScroll();
 }
 
 // Ch06:退款表单弹层——订单号只读,退款原因固定类目下拉自选
@@ -720,7 +804,7 @@ form.addEventListener("submit", async (e) => {
       full += delta;
       textSpan.textContent = full;
       textSpan.appendChild(cursor);
-      chatEl.scrollTop = chatEl.scrollHeight;
+      smartScroll();
     }, (toolName) => {
       // 工具状态帧 → 气泡内追加轨迹小徽章
       badgeRow.style.display = "flex";
@@ -782,6 +866,18 @@ chatEl.addEventListener("click", (e) => {
 // ── Ch07 会话侧栏:列表 / 切换 / 历史回载 / 新对话 ──────────────
 const convListEl = document.getElementById("conv-list");
 
+function relTime(iso) {
+  // 相对时间: 刚刚 / N 分钟前 / N 小时前 / 昨天 / MM-DD
+  if (!iso) return "";
+  const d = new Date(iso), now = new Date();
+  const diff = (now - d) / 1000;
+  if (diff < 60) return "刚刚";
+  if (diff < 3600) return Math.floor(diff / 60) + " 分钟前";
+  if (diff < 86400 && d.getDate() === now.getDate()) return Math.floor(diff / 3600) + " 小时前";
+  if (diff < 172800) return "昨天";
+  return iso.slice(5, 10).replace("T", " ");
+}
+
 async function loadConversations() {
   // 加载失败静默降级,不影响聊天
   try {
@@ -789,15 +885,21 @@ async function loadConversations() {
     if (!resp.ok) return;
     const items = await resp.json();
     convListEl.innerHTML = "";
+    if (!items.length) {
+      convListEl.innerHTML = `<div class="conv-empty">还没有会话<br>点上方「＋ 新对话」开始吧</div>`;
+      return;
+    }
     for (const c of items) {
       const div = document.createElement("div");
       div.className = "conv-item" + (c.session_id === sessionId ? " active" : "");
       div.dataset.sid = c.session_id;
       div.dataset.cid = c.id;
+      const badges =
+        (c.has_summary ? `<span class="badge sum">已摘要</span>` : "") +
+        (c.has_ticket ? `<span class="badge tkt">🎫 有工单</span>` : "");
       div.innerHTML =
         `<div class="cq">${esc(c.first_question || "(新会话)")}</div>` +
-        `<div class="cm">${esc(c.created_at ? c.created_at.slice(0, 16).replace("T", " ") : "")}` +
-        (c.has_summary ? " · 已摘要" : "") + ` · 用户:${esc(c.user)}</div>`;
+        `<div class="cm"><span>${esc(relTime(c.created_at))} · 用户:${esc(c.user)}</span>${badges}</div>`;
       div.addEventListener("click", () => switchConversation(c.id, c.session_id, div));
       convListEl.appendChild(div);
     }
@@ -819,6 +921,7 @@ async function switchConversation(cid, sid, itemEl) {
     }
     convListEl.querySelectorAll(".conv-item").forEach(el => el.classList.remove("active"));
     if (itemEl) itemEl.classList.add("active");
+    closeSidebar();  // 小屏抽屉:选中会话后自动收起
   } catch (e) { /* 静默降级 */ }
 }
 
@@ -827,6 +930,25 @@ document.getElementById("new-chat").addEventListener("click", () => {
   chatEl.innerHTML = "";
   convListEl.querySelectorAll(".conv-item").forEach(el => el.classList.remove("active"));
   loadConversations();
+});
+
+// 移动端抽屉: 汉堡开合,遮罩/选中会话后自动收起
+const sidebarEl = document.getElementById("sidebar");
+const sideMask = document.getElementById("side-mask");
+function closeSidebar() {
+  sidebarEl.classList.remove("open");
+  document.body.classList.remove("side-open");
+}
+document.getElementById("menu-btn").addEventListener("click", () => {
+  sidebarEl.classList.toggle("open");
+  document.body.classList.toggle("side-open", sidebarEl.classList.contains("open"));
+});
+sideMask.addEventListener("click", closeSidebar);
+
+// 回到底部浮钮: 滚动时显隐,点击回底
+chatEl.addEventListener("scroll", updateJumpBtn);
+document.getElementById("jump-bottom").addEventListener("click", () => {
+  chatEl.scrollTop = chatEl.scrollHeight;
 });
 
 loadConversations();

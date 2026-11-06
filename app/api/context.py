@@ -2,7 +2,7 @@
 from fastapi import APIRouter, HTTPException
 from sqlalchemy import desc
 
-from app.db.models import Conversation, Message
+from app.db.models import Conversation, Message, Ticket
 from app.db.session import SessionLocal
 
 router = APIRouter(prefix="/api/conversations", tags=["conversations"])
@@ -12,10 +12,14 @@ _FIRST_QUESTION_PREVIEW = 40
 
 @router.get("")
 def list_conversations() -> list[dict]:
-    """全部会话列表(新在前):id、session_id、user、首问预览、created_at、是否已摘要。"""
+    """全部会话列表(新在前):id、session_id、user、首问预览、created_at、摘要/工单徽章。"""
     db = SessionLocal()
     try:
         convs = db.query(Conversation).order_by(desc(Conversation.id)).all()
+        # 批量查有工单的会话集合(一次查询,避免逐会话 N+1)
+        ticket_conv_ids = {
+            row[0] for row in db.query(Ticket.conversation_id).distinct().all()
+        }
         out = []
         for c in convs:
             first = (
@@ -38,6 +42,7 @@ def list_conversations() -> list[dict]:
                 "first_question": first_q,
                 "created_at": c.created_at.isoformat() if c.created_at else None,
                 "has_summary": has_summary,
+                "has_ticket": c.id in ticket_conv_ids,
             })
         return out
     finally:
