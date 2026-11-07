@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>观测与成本 · 喵帮忙</title>
+<style>
+  body { font-family: "Microsoft YaHei", sans-serif; background: #f5eeda; margin: 0; padding: 20px; color: #4e3421; }
+  h1 { font-size: 20px; margin: 0 0 16px; }
+  h2 { font-size: 16px; margin: 18px 0 8px; }
+  table { border-collapse: collapse; width: 100%; background: #fffaf0; border: 2px solid #b98d54; border-radius: 10px; overflow: hidden; }
+  th, td { padding: 8px 12px; text-align: left; border-bottom: 1px solid #e8d5b0; font-size: 14px; }
+  th { background: #f0e2c4; }
+  .bar { background: #d9a86a; height: 14px; border-radius: 7px; min-width: 2px; }
+  .empty { text-align: center; color: #8a6a3c; padding: 24px; }
+  a.back { color: #8a5a10; }
+  .lf { background: #6e9652; color: #fff; padding: 6px 14px; border-radius: 6px; text-decoration: none; }
+</style>
+</head>
+<body>
+<h1>📊 观测与成本 <a class="back" href="/">← 回聊天页</a> · <a class="back" href="/review">待审队列</a>
+  <a class="lf" href="http://localhost:3000" target="_blank">🔍 打开 Langfuse 完整链路</a></h1>
+
+<h2>Token 花销 · 按意图(哪类问题最烧钱)</h2>
+<div id="cost"><div class="empty">加载中…</div></div>
+
+<h2>评估趋势(每轮分数,看哪个指标在滑)</h2>
+<div id="trend"><div class="empty">加载中…</div></div>
+
+<script>
+function esc(s) { return String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+
+async function loadCost() {
+  const box = document.getElementById("cost");
+  try {
+    const rows = await (await fetch("/api/observability/cost-by-intent")).json();
+    if (!rows.length) { box.innerHTML = `<div class="empty">暂无 Langfuse 数据(未配置密钥或还没有请求)</div>`; return; }
+    const max = Math.max(...rows.map(r => r.total_tokens), 1);
+    box.innerHTML = `<table><tr><th>意图</th><th>请求数</th><th>总 token</th><th>占比</th></tr>` +
+      rows.map(r => `<tr><td>${esc(r.intent)}</td><td>${r.req_count}</td><td>${r.total_tokens}</td>` +
+        `<td><div class="bar" style="width:${Math.round(r.total_tokens / max * 100) * 3}px"></div></td></tr>`).join("") +
+      `</table>`;
+  } catch (e) { box.innerHTML = `<div class="empty">拉取失败:${esc(e.message)}</div>`; }
+}
+
+async function loadTrend() {
+  const box = document.getElementById("trend");
+  try {
+    const rows = await (await fetch("/api/eval/trend")).json();
+    if (rows.length < 2) {
+      box.innerHTML = `<div class="empty">评估不足两轮,暂无趋势(跑两轮 `make eval` 或等定时任务)</div>`;
+      return;
+    }
+    const keys = Object.keys(rows[rows.length - 1].metrics);
+    const first = rows[0], last = rows[rows.length - 1];
+    const diff = keys.map(k => {
+      const delta = (last.metrics[k] ?? 0) - (first.metrics[k] ?? 0);
+      const arrow = delta > 0 ? "📈" : (delta < 0 ? "📉" : "➖");
+      return `<td>${last.metrics[k] ?? "-"} ${arrow} ${(delta >= 0 ? "+" : "") + delta.toFixed(4)}</td>`;
+    }).join("");
+    box.innerHTML =
+      `<table><tr><th>轮次</th><th>时间</th><th>触发</th><th>条数</th>${keys.map(k => `<th>${esc(k)}</th>`).join("")}</tr>` +
+      rows.map(r => `<tr><td>#${r.id}</td><td>${esc(r.created_at)}</td><td>${esc(r.triggered_by)}</td>` +
+        `<td>${r.dataset_size}</td>` +
+        keys.map(k => `<td>${r.metrics[k] ?? "-"}</td>`).join("") + `</tr>`).join("") +
+      `<tr><td colspan="4"><b>趋势对比(首→末)</b></td>${diff}</tr></table>`;
+  } catch (e) { box.innerHTML = `<div class="empty">拉取失败:${esc(e.message)}</div>`; }
+}
+
+loadCost();
+loadTrend();
+</script>
+</body>
+</html>

@@ -70,6 +70,17 @@ def index() -> FileResponse:
 
 
 @app.get("/kb")
-def kb_console() -> FileResponse:
-    """知识库运维台(§4 六区块;静态页 T7 落盘)。"""
+def kb_console() -> FileResponse:    """知识库运维台(§4 六区块;静态页 T7 落盘)。"""
     return FileResponse("static/kb.html")
+
+
+@app.get("/review")
+def review_console() -> FileResponse:
+    """Ch09 飞轮待审队列后台页。"""
+    return FileResponse("static/review.html")
+
+
+@app.get("/observability")
+def observability_console() -> FileResponse:
+    """Ch09 观测与成本页。"""
+    return FileResponse("static/observability.html")
