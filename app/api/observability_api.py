@@ -70,3 +70,21 @@ def cost_by_intent() -> list[dict]:
 @router.get("/api/observability/cost-by-intent")
 def cost_by_intent_endpoint() -> list[dict]:
     return cost_by_intent()
+
+
+@router.get("/api/eval/trend")
+def eval_trend() -> list[dict]:
+    """eval_runs 按时间升序;畸形 metrics 行容错跳过(Review Focus 5)。"""
+    from app.db.models import EvalRun
+    from app.db.session import SessionLocal
+
+    out = []
+    with SessionLocal() as session:
+        rows = session.query(EvalRun).order_by(EvalRun.created_at).all()
+        for r in rows:
+            metrics = r.metrics
+            if not isinstance(metrics, dict):
+                continue  # 畸形行(JSON 解析失败/非 dict)跳过
+            out.append({"id": r.id, "created_at": r.created_at.isoformat(),
+                        "triggered_by": r.triggered_by, "metrics": metrics})
+    return out
