@@ -49,7 +49,7 @@ async def test_weak_evidence_fallback_no_citations_with_handoff(monkeypatch):
          "category": "c", "content_type": "faq", "section_path": "s"}])
     pooled = []
     monkeypatch.setattr(nodes, "add_low_confidence_question",
-                        lambda q, r, cid: pooled.append((q, r)))
+                        lambda q, r, *a, **kw: pooled.append((q, r)))
     from app.agent.workflow import build_workflow
     g = build_workflow(checkpointer=InMemorySaver())
     frames = []
@@ -101,7 +101,7 @@ async def test_rrf_degraded_score_not_used_for_gate(monkeypatch):
          "content_type": "faq", "section_path": "s"}])
     pooled = []
     monkeypatch.setattr(nodes, "add_low_confidence_question",
-                        lambda q, r, cid: pooled.append((q, r)))
+                        lambda q, r, *a, **kw: pooled.append((q, r)))
     from app.agent.workflow import build_workflow
     g = build_workflow(checkpointer=InMemorySaver())
     frames = []

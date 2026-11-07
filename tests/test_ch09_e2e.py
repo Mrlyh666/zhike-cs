@@ -71,9 +71,11 @@ def test_acceptance2_gate_block_enters_review_queue():
 
     orig = llm_mod.get_llm
     orig_pipe = pipe.get_llm
+    orig_nodes = nodes_mod.get_llm
     stub = _GateStub()
     llm_mod.get_llm = lambda: stub
     pipe.get_llm = lambda: stub
+    nodes_mod.get_llm = lambda: stub  # intent_node 走 nodes 绑定,必须桩控(全量下真实端点不可靠)
     # review 页 process_pending 用的也是 pipeline.get_llm(已 patch)
     try:
         import asyncio
@@ -81,6 +83,7 @@ def test_acceptance2_gate_block_enters_review_queue():
     finally:
         llm_mod.get_llm = orig
         pipe.get_llm = orig_pipe
+        nodes_mod.get_llm = orig_nodes
 
     # 落池(带快照,Milvus 不可达时快照为空列表截断后 None——真环境有 Top5)
     from sqlalchemy import func, select

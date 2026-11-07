@@ -60,13 +60,17 @@ async def test_intent_node_writes_metadata():
                 {"intent": "商品咨询", "confidence": 0.9}))
 
     orig = llm_mod.get_llm
+    import app.agent.nodes as nodes_mod
+    orig_nodes = nodes_mod.get_llm
     llm_mod.get_llm = lambda: _Stub()
+    nodes_mod.get_llm = lambda: _Stub()  # intent_node 走 nodes 绑定,桩控防真实端点漂移
     config = {"metadata": {}}
     try:
         out = await intent_node({"raw_message": "这款猫粮多少钱",
                                  "resolved_query": "这款猫粮多少钱"}, config)
     finally:
         llm_mod.get_llm = orig
+        nodes_mod.get_llm = orig_nodes
     assert out["intent"] == "商品咨询"
     assert config["metadata"]["intent"] == "商品咨询"
 
