@@ -325,3 +325,32 @@ def migrate_faq() -> dict:
     finally:
         db.close()
     return stats
+
+
+def add_single_knowledge(question: str, answer: str, milvus, embed: Embed) -> dict:
+    """Ch09 飞轮审核通过的单条知识入库:幂等(内容判重)→ pending → embed → Milvus → done。
+
+    section_path 固定 'manual_review'(/review 审核入口专用,与文档切块区分);
+    复用 build_from_dir 同一双向写链路,中断可由 rebuild_pending 补齐。
+    """
+    db = SessionLocal()
+    try:
+        if _exists(db, "faq", "manual_review", answer):
+            return {"inserted": 0, "skipped": 1, "vectorized": 0}
+        db.add(
+            KnowledgeChunk(
+                category="飞轮补充",
+                questions=question,
+                answer=answer,
+                section_path="manual_review",
+                content_type="faq",
+                is_key_clause=False,
+                vectorize_status="pending",
+            )
+        )
+        db.commit()  # 先持久化 pending
+        milvus.ensure_collection(Settings().embed_dim)
+        vectorized = _vectorize_pending(db, milvus, embed)
+        return {"inserted": 1, "skipped": 0, "vectorized": vectorized}
+    finally:
+        db.close()
