@@ -70,7 +70,8 @@ def index() -> FileResponse:
 
 
 @app.get("/kb")
-def kb_console() -> FileResponse:    """知识库运维台(§4 六区块;静态页 T7 落盘)。"""
+def kb_console() -> FileResponse:
+    """知识库运维台(§4 六区块;静态页 T7 落盘)。"""
     return FileResponse("static/kb.html")
 
 
