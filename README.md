@@ -16,6 +16,8 @@
 | Ch06 | 分流器正式版：指代消解+改写合一、八类意图+其他+双层模型、退款退货/售后确定性子流程（order_inject → policy_search → agent_refund）、槽位暂停-恢复（订单选择器）、Query 扩写检索 | `docs/ch06-spec.md` |
 | Ch07 | 会话上下文管理：三层结构（层1原文/层2截短/层3异步梗概摘要）+ 锚点只挪 id 不搬数据 + 预算从窗口倒推 + model_ctx/history_ctx 可观测 + 前端会话侧栏 | `docs/ch07-spec.md` |
 | Ch08 | 即插即用工具系统：统一注册中心（内置+MCP 动态发现）+ JSON Schema 校验拦截回灌 + 写权限把门（interrupt 确认流）+ 统一执行引擎（超时/分诊重试/净化/审计 fail-open）+ 两个自建 MCP Server（物流/售后, Streamable HTTP）+ LangGraph interrupt 建单确认 | `docs/ch08-spec.md` |
+| Ch09 | Langfuse 可观测性与数据飞轮：全链路 trace（fail-open）+ 按意图 token 花销 + 置信度闸升级（evidence_confidence 三信号、评估集校准）+ 三入口落池（召回快照 Top5×200）+ 标准化/LLM 查重 → review_queue 待审 → 人工审核写回知识库 + eval_runs 评估趋势 + /review 与 /observability 后台页 | `docs/ch09-spec.md` |
+| Ch09a | CSAT 满意度调查（姊妹功能）：👍/👎 接后端状态机 + csat_pending 临时态 + 独立调查表 + 追询问卷 | `docs/ch09a-csat-spec.md` |
 
 ## 快速开始
 
@@ -86,10 +88,18 @@ curl -N -X POST http://localhost:8000/chat \
 # 工具清单查看（Ch08 验收 3：Server 加了新工具后 POST /api/tools/refresh 即出现）
 curl http://localhost:8000/api/tools
 
-# 满意度反馈（Ch09）：👎 置工单待评价 → 提交 3 星问卷 → 工单回处理中
+# 满意度反馈（Ch09a 姊妹功能）：👎 置工单待评价 → 提交 3 星问卷 → 工单回处理中
 curl -X POST http://localhost:8000/api/tickets/1/feedback \
   -H "Content-Type: application/json" \
   -d '{"action":"unresolved"}'
+
+# 可观测性与数据飞轮（Ch09）：观测栈 + 两个后台页
+make langfuse-up        # Langfuse:2 + Postgres，浏览器开 http://localhost:3000(首次注册账号,.env 填公钥/私钥)
+make dev                # 应用 :8000
+# 浏览器: /review 待审队列(列表/详情含原话+召回快照/通过写知识库/驳回)
+#         /observability 按意图 token 花销 + 评估趋势
+make eval               # 手动跑一轮评估落 eval_runs(需 Milvus+嵌入可用;不可达则 SKIP)
+# Windows 计划任务每日定时跑: schtasks /create /tn "mewhelp-eval" /tr "make eval" /sc daily
 curl -X POST http://localhost:8000/api/csat/survey \
   -H "Content-Type: application/json" \
   -d '{"ticket_id":1,"score":3,"comment":"回复不够详细"}'
