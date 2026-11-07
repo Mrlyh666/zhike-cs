@@ -434,36 +434,64 @@ def _evidence_items(evidence: list[dict]) -> list[dict]:
     ]
 
 
+def compute_evidence_confidence(evidence: list[dict]) -> float:
+    """Ch09:evidence_confidence 三信号合成(spec §6)。
+
+    0.5×Top1 相关性分 + 0.3×有效证据数(≥kb_min_score,3 条封顶) + 0.2×Top1-Top2 分差。
+    权重为校准占位——evals/calibrate_gate.py 跑 ch04 评估集后定稿(过程记 dev-notes)。
+    """
+    if not evidence:
+        return 0.0
+    scores = sorted(
+        (float(h.get("score") or 0.0) for h in evidence), reverse=True
+    )
+    top1 = scores[0]
+    top2 = scores[1] if len(scores) > 1 else 0.0
+    valid_ratio = min(
+        sum(1 for s in scores if s >= settings.kb_min_score) / 3, 1.0
+    )
+    gap = (top1 - top2) if len(scores) > 1 else 0.0
+    return round(0.5 * top1 + 0.3 * valid_ratio + 0.2 * gap, 4)
+
+
 async def gate_node(state) -> dict:
-    """置信度闸(T4 实装,spec §6.5):证据够 → citations → agent;
-    弱 → 兜底话术 + 入池 + handoff(只转人工,C15)→ logging。不发 citations(C13)。"""
+    """置信度闸(ch09 升级:三信号合成 evidence_confidence;位置不动:检索后/Agent 前)。
+
+    证据够 → citations → agent;弱 → 兜底话术 + 落池(带召回快照) + handoff → logging。
+    通过/拦截都写 retrieval_snapshot(飞轮快照尽力回捞)。不发 citations(C13)。
+    """
     evidence = state.get("evidence") or []
-    score = state.get("evidence_score")
-    threshold = settings.kb_min_score
-    passed = gate_passes(evidence, score, threshold)
+    from app.db.pool import clip_snapshot
+    snapshot = clip_snapshot(evidence)
+    confidence = compute_evidence_confidence(evidence)
+    threshold = settings.evidence_confidence_threshold
+    passed = confidence >= threshold
     from langgraph.config import get_stream_writer
     w = get_stream_writer()
     if passed:
         w({"type": "citations", "items": _evidence_items(evidence)})
-        out: dict = {"gate_passed": True}
+        out: dict = {"gate_passed": True, "retrieval_snapshot": snapshot}
     else:
         w({"type": "content", "text": FALLBACK_TEXT})
         try:
             add_low_confidence_question(
-                state["resolved_query"], "证据不足", state.get("conversation_id"))
+                state["resolved_query"], "证据不足", state.get("conversation_id"),
+                source="retrieval_low_conf", retrieved_chunks=evidence)
         except Exception:  # fail-silent:DB 故障不阻塞对话
             pass
         w({"type": "handoff", "options": ["human"]})
         # I1 修复:弱证据出口同样产 response_messages——历史连续、turn 计算正确
         out = {
             "gate_passed": False,
+            "retrieval_snapshot": snapshot,
             "response_messages": [
                 HumanMessage(content=state["resolved_query"]),
                 AIMessage(content=FALLBACK_TEXT),
             ],
         }
     out["trace"] = [_trace_row("gate", {
-        "passed": out["gate_passed"], "max_score": score, "threshold": threshold})]
+        "passed": out["gate_passed"], "confidence": confidence,
+        "threshold": threshold})]
     return out
 
 

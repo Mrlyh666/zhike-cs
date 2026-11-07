@@ -41,6 +41,8 @@ class Settings(BaseSettings):
     # ── Ch08 MCP Server 地址(空=不连接,优雅跳过) ──────────────
     mcp_logistics_url: str = ""
     mcp_aftersales_url: str = ""
+    # ── Ch09 置信度闸阈值(校准占位:evals/calibrate_gate.py 跑 ch04 评估集后定稿) ──
+    evidence_confidence_threshold: float = 0.5
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 

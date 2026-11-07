@@ -39,3 +39,5 @@ class AgentState(TypedDict, total=False):
     resume_ticket: str | None        # 建单确认恢复锚(interrupt 恢复标记)
     ticket_preview: str | None       # 建单预览 JSON(前端卡片挂载)
     ticket_check_result: dict | None # H2: LLM 核对结果存 state(interrupt 恢复后取,不重跑 LLM)
+    # ── Ch09 数据飞轮 ────────────────────────────────────────
+    retrieval_snapshot: list | None  # 当轮召回片段快照(Top5×200字),落池回捞用
