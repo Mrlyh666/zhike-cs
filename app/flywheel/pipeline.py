@@ -11,6 +11,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from app.core.llm import get_llm
 from app.db.models import LowConfidenceQuestion, ReviewQueue
 from app.db.session import SessionLocal
+from app.knowledge.builder import add_single_knowledge  # 模块级绑定(测试可 patch)
 from app.prompts.flywheel import DEDUP_PROMPT, NORMALIZE_PROMPT
 
 logger = logging.getLogger(__name__)
@@ -94,16 +95,19 @@ def process_pending(llm=None) -> list[dict]:
     return [ingest_low_confidence(i, llm=llm) for i in ids]
 
 
+def _default_backends() -> tuple:
+    """知识库写回后端工厂(可 patch):真实 MilvusKB + embed_query(函数即嵌入器)。"""
+    from app.core.config import settings
+    from app.knowledge.builder import MilvusKB
+    from app.knowledge.embedding import embed_query
+    return MilvusKB(settings.milvus_uri), embed_query
+
+
 def approve_review(queue_id: int, approved_answer: str,
                    milvus=None, embed=None) -> dict:
     """审核通过:核准答案走 ch03 单条落库写回知识库,状态置通过。"""
     if milvus is None or embed is None:
-        from app.core.config import settings
-        from app.knowledge.builder import MilvusKB
-        from app.knowledge.embedding import Embed
-        milvus = milvus or MilvusKB(settings.milvus_uri)
-        embed = embed or Embed()
-    from app.knowledge.builder import add_single_knowledge
+        milvus, embed = _default_backends()
 
     with SessionLocal() as session:
         q = session.get(ReviewQueue, queue_id)

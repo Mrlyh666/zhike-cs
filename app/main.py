@@ -9,6 +9,7 @@ from app.api.kb import router as kb_router
 from app.api.context import router as context_router
 from app.api.tools_api import router as tools_router
 from app.api.csat import router as csat_router
+from app.api.flywheel_api import router as flywheel_router
 from app.api.observability_api import router as observability_router
 
 
@@ -58,6 +59,7 @@ app.include_router(kb_router)
 app.include_router(context_router)
 app.include_router(tools_router)
 app.include_router(csat_router)
+app.include_router(flywheel_router)
 app.include_router(observability_router)
 
 
