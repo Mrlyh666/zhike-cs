@@ -42,7 +42,11 @@ class Settings(BaseSettings):
     mcp_logistics_url: str = ""
     mcp_aftersales_url: str = ""
     # ── Ch09 置信度闸阈值(校准占位:evals/calibrate_gate.py 跑 ch04 评估集后定稿) ──
-    evidence_confidence_threshold: float = 0.5
+    evidence_confidence_threshold: float = 0.40
+    # ── Ch09 Langfuse(留空=不挂 trace,对话照常) ─────────────────
+    langfuse_public_key: str = ""
+    langfuse_secret_key: str = ""
+    langfuse_host: str = "http://localhost:3000"
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 

@@ -119,9 +119,16 @@ async def chat(req: ChatRequest, request: Request) -> StreamingResponse:
                  "resume_query": req.resume_query,
                  "resume_ticket": req.resume_ticket}
 
+            # Ch09: per-request Langfuse handler(fail-open);meta 可变字典供
+            # intent_node 把意图写进 metadata,后续 LLM span 全带(按意图归因烧钱)
+            from app.api.observability_api import make_langfuse_handler
+            _meta = {"session_id": sid}
+            _lf_handler = make_langfuse_handler(metadata=_meta)
+            graph_cfg = {"configurable": {"thread_id": sid}, "metadata": _meta,
+                         "callbacks": [_lf_handler] if _lf_handler else []}
             async for mode, part in graph.astream(
                 graph_input,
-                {"configurable": {"thread_id": sid}},
+                graph_cfg,
                 stream_mode=["custom", "updates"],
             ):
                 if mode == "custom":

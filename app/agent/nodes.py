@@ -329,12 +329,13 @@ def _build_intent_llm(s):
     return ChatOpenAI(model=s.intent_model, base_url=s.base_url, api_key=s.api_key)
 
 
-async def intent_node(state) -> dict:
+async def intent_node(state, config=None) -> dict:
     """意图识别(Ch06 T2 升级):八类 + 双层模型。
 
     主模型 ainvoke → parse → should_escalate 且 intent_model 配置 →
     intent_model 同 prompt 二次 ainvoke 重判,以重判为准(重判解析失败 →
-    (None, None) → fallback)。
+    (None, None) → fallback)。Ch09:意图写进 RunnableConfig.metadata——
+    后续 LLM span 全带该元数据,Langfuse 按意图聚合 token 花销。
     """
     s = Settings()
     resp = await get_llm().ainvoke([
@@ -350,6 +351,8 @@ async def intent_node(state) -> dict:
         ])
         intent2, conf2 = parse_intent_response(resp2.content or "")
         intent, conf, escalated = intent2, conf2, True
+    if config is not None and isinstance(config.get("metadata"), dict) and intent:
+        config["metadata"]["intent"] = intent  # 可变字典引用贯穿后续 span
     return {
         "intent": intent,
         "intent_confidence": conf,
