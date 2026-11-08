@@ -30,3 +30,6 @@ Thumbs.db
 
 # LangGraph checkpointer 运行时文件(不入库)
 data/checkpoints.db*
+req_*.json
+resp_*.txt
+data/ch10/model/
