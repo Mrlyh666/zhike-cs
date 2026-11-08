@@ -22,4 +22,4 @@ def test_boundary_rules_contains_key_phrases():
     assert "退归退换货" in BOUNDARY_RULES
     assert "运费管钱" in BOUNDARY_RULES
     assert "物流管货" in BOUNDARY_RULES
-    assert "价保" in BOUNDARY_RULES
+    assert "价保补差价" in BOUNDARY_RULES
