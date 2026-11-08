@@ -1,0 +1,6 @@
+data: {"type": "error", "message": "数据记录暂不可用: (pymysql.err.OperationalError) (2006, \"MySQL server has gone away (SSLEOFError(8, 'EOF occurred in violation of protocol (_ssl.c:2417)'))\")\n[SQL: DESCRIBE `mewhelp`.`faq`]\n(Background on this error at: https://sqlalche.me/e/20/e3q8)"}
+
+data: {"type": "content", "text": "抱歉,这个问题我暂时处理不了,已为您记录,建议转人工客服"}
+
+data: {"type": "handoff", "options": ["human"]}
+

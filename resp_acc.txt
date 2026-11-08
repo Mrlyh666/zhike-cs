@@ -1,0 +1,8 @@
+data: {"type": "error", "message": "数据记录暂不可用: (pymysql.err.OperationalError) (3780, \"Referencing column 'ticket_id' and referenced column 'ticket_no' in foreign key constraint 'csat_surveys_ibfk_1' are incompatible.\")\n[SQL: \nCREATE TABLE csat_surveys (\n\tid BIGINT NOT NULL AUTO_INCREMENT, \n\tconversation_id BIGINT NOT NULL, \n\tticket_id BIGINT, \n\tscore INTEGER NOT NULL, \n\tcomment TEXT, \n\tcreated_at DATETIME NOT NULL DEFAULT (now()), \n\tPRIMARY KEY (id), \n\tFOREIGN KEY(ticket_id) REFERENCES tickets (ticket_no)\n)\n\n]\n(Background on this error at: https://sqlalche.me/e/20/e3q8)"}
+
+data: {"type": "content", "text": "抱歉,这个问题我暂时处理不了,已为您记录,建议转人工客服"}
+
+data: {"type": "handoff", "options": ["human"]}
+
+data: [DONE]
+

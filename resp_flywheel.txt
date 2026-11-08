@@ -1,0 +1,54 @@
+data: {"type": "citations", "items": [{"n": 1, "chunk_id": 163, "section_path": "manual_review", "question": "这款猫粮的配方成分有哪些？", "answer": "猫粮成分通常包括肉类或肉粉、谷物/薯类、油脂、维生素及矿物质等。具体配方请查看商品详情页的配料表、成分表或包装说明，以实际商品为准。"}, {"n": 2, "chunk_id": 143, "section_path": "保温杯型号 FAQ>ST-800 大容量款", "question": "ST-800 大容量款", "answer": "区别？\nST-800 容量 800ml、带提绳、杯口更宽（方便放冰块），定价 159 元；ST-500 容量 500ml 无提绳。两款内胆同为 316 不锈钢。**问:** ST-800 保温性能怎么样？\nST-800 标称保温 16 小时、保冷 24 小时，比 ST-500 更长；杯身更重约 420g。"}, {"n": 3, "chunk_id": 141, "section_path": "保温杯型号 FAQ>ST-500 经典款", "question": "ST-500 经典款", "answer": "** ST-500 能保温多久？\nST-500 标称保温 12 小时（95℃ 热水、室温 25℃ 环境），保冷 18 小时；实测衰减属正常现象，不属于质量问题。**问:** ST-500 多少钱？\nST-500 定价 129 元，大促期间常见到手价 99 元；价格以下单页展示为准。"}]}
+
+data: {"type": "content", "text": "猫"}
+
+data: {"type": "content", "text": "粮的成分通常包括"}
+
+data: {"type": "content", "text": "肉类或"}
+
+data: {"type": "content", "text": "肉粉、谷物"}
+
+data: {"type": "content", "text": "/薯类、"}
+
+data: {"type": "content", "text": "油脂、维生素及"}
+
+data: {"type": "content", "text": "矿物质等 [1"}
+
+data: {"type": "content", "text": "]。\n\n具体"}
+
+data: {"type": "content", "text": "某款商品的配方"}
+
+data: {"type": "content", "text": "，"}
+
+data: {"type": "content", "text": "建议查看该商品"}
+
+data: {"type": "content", "text": "详情页的**"}
+
+data: {"type": "content", "text": "配料表、成分"}
+
+data: {"type": "content", "text": "表或包装说明"}
+
+data: {"type": "content", "text": "**，以实际"}
+
+data: {"type": "content", "text": "商品为准 [1"}
+
+data: {"type": "content", "text": "]。如果您方便"}
+
+data: {"type": "content", "text": "提供商品名称或"}
+
+data: {"type": "content", "text": "链接，我可以"}
+
+data: {"type": "content", "text": "帮您核对页面信息"}
+
+data: {"type": "content", "text": "；若需要"}
+
+data: {"type": "content", "text": "更详细的成分解读"}
+
+data: {"type": "content", "text": "，也可以为您转"}
+
+data: {"type": "content", "text": "接人工客服"}
+
+data: {"type": "content", "text": "。"}
+
+data: [DONE]
+

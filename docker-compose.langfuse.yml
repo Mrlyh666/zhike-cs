@@ -24,8 +24,10 @@ services:
       - "3000:3000"
     environment:
       DATABASE_URL: postgresql://langfuse:langfuse@langfuse-db:5432/langfuse
-      NEXTAUTH_SECRET: ch09-local-secret-change-me
-      SALT_KEY: ch09-local-salt
+      NEXTAUTH_SECRET: ch09-local-nextauth-secret-0123456789abcdef-xyz
+      SALT_KEY: ch09-local-salt-key-0123456789abcdef-xyz
+      SALT: 5f3a9c2e8d7b1a4f6e0c3b5d8a7f2e9c4b1d6a8f3e5c0b7d2a9f4e1c6b8d3a7f
+      ENCRYPTION_KEY: 6f9d2c1e8a4b7f3e5d0c9a8b7e6f5d4c3b2a1f0e9d8c7b6a5f4e3d2c1b0a9f8e
       NEXTAUTH_URL: http://localhost:3000
       TELEMETRY_ENABLED: "false"
 

@@ -4,6 +4,7 @@ fail-open 铁律(spec §4):未配置/构造失败/不可达 → None/[] + warnin
 对话与页面照常,观测是旁路不是主链。
 """
 import logging
+from typing import Any
 
 from fastapi import APIRouter
 
@@ -14,9 +15,27 @@ logger = logging.getLogger(__name__)
 router = APIRouter(tags=["observability"])
 
 
-def _CallbackHandler(**kw):  # 测试 patch 点;真实实现在函数体内延迟导入
-    from langfuse.callback import CallbackHandler
-    return CallbackHandler(**kw)
+def _CallbackHandler(**kw):  # 测试 patch 点;默认代理自定义 trace/span 回调
+    from app.observability.langfuse_handler import LangfuseChatCallback
+    return LangfuseChatCallback(**kw)
+
+
+_current_handler: Any = None  # 当前请求的 handler 句柄(intent 归因用)
+
+
+def set_current_handler(h: Any) -> None:
+    """chat 流式入口在请求开始时绑定当前 handler。"""
+    global _current_handler
+    _current_handler = h
+
+
+def notify_langfuse_intent(intent: str) -> None:
+    """intent_node 完成后通知 handler(fail-open,观测是旁路)。"""
+    if _current_handler is not None:
+        try:
+            _current_handler.set_intent(intent)
+        except Exception:
+            pass
 
 
 def make_langfuse_handler(metadata: dict | None = None):
@@ -25,51 +44,82 @@ def make_langfuse_handler(metadata: dict | None = None):
         s = Settings()
         if not (s.langfuse_public_key and s.langfuse_secret_key):
             return None
-        return _CallbackHandler(
+        handler = _CallbackHandler(
             public_key=s.langfuse_public_key,
             secret_key=s.langfuse_secret_key,
             host=s.langfuse_host,
             session_id=(metadata or {}).get("session_id"),
             metadata=metadata or {},
         )
+        set_current_handler(handler)  # intent_node 归因用
+        return handler
     except Exception as exc:  # noqa: BLE001 —— fail-open
         logger.warning("Langfuse handler 创建失败(对话照常): %s", exc)
         return None
 
 
 def _fetch_traces() -> list:
-    """Langfuse trace 拉取(patch 点);v2 SDK get_traces,失败抛给调用方。"""
+    """Langfuse trace 拉取(patch 点);v2 SDK get_traces,失败抛给调用方。
+
+    limit 上限 100(服务端校验),更多需走分页。
+    """
+    return _langfuse_client().get_traces(limit=100).data
+
+
+def _langfuse_client():
     from langfuse import Langfuse
-    lf = Langfuse(public_key=settings.langfuse_public_key,
-                  secret_key=settings.langfuse_secret_key,
-                  host=settings.langfuse_host)
-    return lf.get_traces(limit=1000).data
+    return Langfuse(public_key=settings.langfuse_public_key,
+                    secret_key=settings.langfuse_secret_key,
+                    host=settings.langfuse_host)
 
 
 def cost_by_intent() -> list[dict]:
-    """按意图聚合 token 花销;不可达/无数据 → []。"""
+    """按意图聚合 token 花销。
+
+    SDK get_traces 的 trace 对象可能无 usage 字段(真实服务端如此)——
+    usage 缺失时按 trace_id 回退拉 observations 聚合 token(量小,N+1 可接受)。
+    不可达/无数据 → [](fail-open)。
+    """
     agg: dict[str, dict] = {}
     try:
         traces = _fetch_traces()
     except Exception as exc:  # noqa: BLE001
         logger.warning("cost-by-intent 拉取失败: %s", exc)
         return []
+    lf = None
     for t in traces:
         meta = getattr(t, "metadata", None) or {}
         intent = meta.get("intent") if isinstance(meta, dict) else None
         if not intent:
             continue
+        row = agg.setdefault(intent, {"intent": intent, "total_tokens": 0, "req_count": 0})
+        row["req_count"] += 1
         usage = getattr(t, "usage", None) or {}
         tokens = usage.get("total", 0) if isinstance(usage, dict) else 0
-        row = agg.setdefault(intent, {"intent": intent, "total_tokens": 0, "req_count": 0})
-        row["total_tokens"] += tokens or 0
-        row["req_count"] += 1
+        if tokens:
+            row["total_tokens"] += tokens
+            continue
+        try:  # 真实 trace 无 usage → 从 GENERATION observations 回退聚合
+            if lf is None:
+                lf = _langfuse_client()
+            for o in lf.get_observations(trace_id=getattr(t, "id", None)).data:
+                row["total_tokens"] += getattr(o, "totalTokens", 0) or 0
+        except Exception as exc:  # noqa: BLE001 —— 单条 trace 拉取失败不影响整体
+            logger.warning("observations 拉取失败 trace=%s: %s", getattr(t, "id", "?"), exc)
     return sorted(agg.values(), key=lambda r: -r["total_tokens"])
+
+
+_cost_cache: dict = {"ts": 0.0, "data": []}  # 页面层缓存;cost 聚合 N+1 较慢
 
 
 @router.get("/api/observability/cost-by-intent")
 def cost_by_intent_endpoint() -> list[dict]:
-    return cost_by_intent()
+    import time
+    if time.time() - _cost_cache["ts"] < 60:
+        return _cost_cache["data"]
+    data = cost_by_intent()
+    _cost_cache.update(ts=time.time(), data=data)
+    return data
 
 
 @router.get("/api/eval/trend")

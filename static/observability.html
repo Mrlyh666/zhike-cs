@@ -29,10 +29,17 @@
 <script>
 function esc(s) { return String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
 
+async function fetchJson(url, ms = 20000) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), ms);
+  try { return await (await fetch(url, { signal: ctl.signal })).json(); }
+  finally { clearTimeout(timer); }
+}
+
 async function loadCost() {
   const box = document.getElementById("cost");
   try {
-    const rows = await (await fetch("/api/observability/cost-by-intent")).json();
+    const rows = await fetchJson("/api/observability/cost-by-intent");
     if (!rows.length) { box.innerHTML = `<div class="empty">暂无 Langfuse 数据(未配置密钥或还没有请求)</div>`; return; }
     const max = Math.max(...rows.map(r => r.total_tokens), 1);
     box.innerHTML = `<table><tr><th>意图</th><th>请求数</th><th>总 token</th><th>占比</th></tr>` +
@@ -45,9 +52,9 @@ async function loadCost() {
 async function loadTrend() {
   const box = document.getElementById("trend");
   try {
-    const rows = await (await fetch("/api/eval/trend")).json();
+    const rows = await fetchJson("/api/eval/trend");
     if (rows.length < 2) {
-      box.innerHTML = `<div class="empty">评估不足两轮,暂无趋势(跑两轮 `make eval` 或等定时任务)</div>`;
+      box.innerHTML = `<div class="empty">评估不足两轮,暂无趋势(跑两轮 make eval 或等定时任务)</div>`;
       return;
     }
     const keys = Object.keys(rows[rows.length - 1].metrics);

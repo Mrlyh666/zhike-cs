@@ -80,7 +80,7 @@ class CsatSurvey(Base):
     id: Mapped[int] = mapped_column(_BIGINT, primary_key=True, autoincrement=True)
     conversation_id: Mapped[int] = mapped_column(_BIGINT)
     ticket_id: Mapped[int | None] = mapped_column(
-        _BIGINT, ForeignKey("tickets.ticket_no"), nullable=True
+        Integer, ForeignKey("tickets.ticket_no"), nullable=True
     )
     score: Mapped[int] = mapped_column(Integer)
     comment: Mapped[str | None] = mapped_column(Text, nullable=True)

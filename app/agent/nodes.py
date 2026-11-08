@@ -351,8 +351,11 @@ async def intent_node(state, config=None) -> dict:
         ])
         intent2, conf2 = parse_intent_response(resp2.content or "")
         intent, conf, escalated = intent2, conf2, True
-    if config is not None and isinstance(config.get("metadata"), dict) and intent:
-        config["metadata"]["intent"] = intent  # 可变字典引用贯穿后续 span
+    if intent:
+        if config is not None and isinstance(config.get("metadata"), dict):
+            config["metadata"]["intent"] = intent  # 可变字典引用贯穿后续 span
+        from app.api.observability_api import notify_langfuse_intent
+        notify_langfuse_intent(intent)  # Ch09: handler 归因用(bypass metadata 拷贝)
     return {
         "intent": intent,
         "intent_confidence": conf,

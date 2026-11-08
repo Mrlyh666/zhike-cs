@@ -93,6 +93,7 @@ async def chat(req: ChatRequest, request: Request) -> StreamingResponse:
     async def event_stream():
         # 惰性建 conversations 行;DB 不可用 → 降级匿名会话(trace 行写 NULL,C8)
         conversation_id: int | None = None
+        _lf_handler = None  # Ch09: 预置,finally 里 flush 需作用域可见
         try:
             conversation_id = ensure_conversation(sid, req.client_id or "demo")
         except Exception as e:  # noqa: BLE001 —— DB 故障不硬 500
@@ -135,9 +136,14 @@ async def chat(req: ChatRequest, request: Request) -> StreamingResponse:
                     yield _sse(part)
             yield _SSE_DONE
         except GeneratorExit:
+            if _lf_handler:
+                _lf_handler.flush()  # 断连也要推送已产生的 trace
             return  # 客户端断连:不存半截回复(C6)
         except Exception as e:
             yield _sse({"type": "error", "message": str(e)})
             yield _SSE_DONE
+        finally:
+            if _lf_handler:
+                _lf_handler.flush()  # Ch09: 所有路径(含异常)都推送 trace,否则 intent 元数据丢失
 
     return StreamingResponse(event_stream(), media_type="text/event-stream")
