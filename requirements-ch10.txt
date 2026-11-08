@@ -1,0 +1,4 @@
+# Ch10: 微调多标签主题分类器(离线训练链路,不进运行时主 requirements)
+torch>=2.9.1
+transformers>=4.45.0
+scikit-learn>=1.5.0
