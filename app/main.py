@@ -11,6 +11,7 @@ from app.api.tools_api import router as tools_router
 from app.api.csat import router as csat_router
 from app.api.flywheel_api import router as flywheel_router
 from app.api.observability_api import router as observability_router
+from app.api.topics_api import router as topics_router
 
 
 @asynccontextmanager
@@ -61,6 +62,7 @@ app.include_router(tools_router)
 app.include_router(csat_router)
 app.include_router(flywheel_router)
 app.include_router(observability_router)
+app.include_router(topics_router)
 
 
 @app.get("/")
@@ -85,3 +87,15 @@ def review_console() -> FileResponse:
 def observability_console() -> FileResponse:
     """Ch09 观测与成本页。"""
     return FileResponse("static/observability.html")
+
+
+@app.get("/topics")
+def topics_console() -> FileResponse:
+    """Ch10 主题分布页(17 类问题量,哪类堆得多一眼看出)。"""
+    return FileResponse("static/topics.html")
+
+
+@app.get("/topics/questions")
+def topics_questions_console() -> FileResponse:
+    """Ch10 类目问题列表页(按 label 过滤)。"""
+    return FileResponse("static/topics_questions.html")

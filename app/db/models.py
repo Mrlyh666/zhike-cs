@@ -204,6 +204,23 @@ class ToolAuditLog(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
 
+class TopicClassification(Base):
+    """Ch10 主题分类结果(用户 DDL 权威);一行 = 一个低置信度问题的归类标签集。
+
+    旁路批量归类落表(实时对话主链路不写);question_id 唯一,重复触发幂等。
+    labels 存 17 类里命中的若干个(JSON 数组)。
+    """
+
+    __tablename__ = "topic_classifications"
+
+    id: Mapped[int] = mapped_column(_BIGINT, primary_key=True, autoincrement=True)
+    question_id: Mapped[int] = mapped_column(
+        _BIGINT, ForeignKey("low_confidence_questions.id"), unique=True
+    )
+    labels: Mapped[list] = mapped_column(JSON)
+    classified_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
 class ConversationSummary(Base):
     """Ch07 分层摘要表:一段一行,只追加,压完的段不再回炉重压。
 
