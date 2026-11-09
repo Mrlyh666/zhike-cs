@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>评测详情 · 喵帮忙</title>
+<style>
+  body { font-family: "Microsoft YaHei", sans-serif; background: #f5eeda; margin: 0; padding: 20px; color: #4e3421; }
+  /* ── 统一导航栏(各后台页复制同一份,当前页标 active) ── */
+  .topnav { display: flex; align-items: center; gap: 4px; background: #fffaf0; border: 2px solid #b98d54; border-radius: 10px; padding: 8px 14px; margin-bottom: 18px; flex-wrap: wrap; }
+  .topnav .brand { font-weight: 700; margin-right: 12px; }
+  .topnav a { color: #8a5a10; text-decoration: none; padding: 4px 10px; border-radius: 6px; font-size: 14px; }
+  .topnav a:hover { background: #fbe6c8; }
+  .topnav a.active { background: #b98d54; color: #fff; }
+  .topnav .dropdown { position: relative; }
+  .topnav .menu { display: none; position: absolute; top: 100%; left: 0; background: #fffaf0; border: 2px solid #b98d54; border-radius: 8px; min-width: 110px; z-index: 9; padding: 4px; }
+  .topnav .dropdown:hover .menu { display: block; }
+  .topnav .menu a { display: block; font-size: 13px; padding: 5px 10px; }
+  .topnav .menu a.active { background: #fbe6c8; }
+  /* ── 面包屑子页签 ── */
+  .crumbs { display: flex; gap: 8px; margin-bottom: 14px; font-size: 13px; }
+  .crumbs .root { color: #8a5a10; font-weight: 700; margin-right: 4px; }
+  .crumbs a { color: #8a5a10; text-decoration: none; background: #fffaf0; border: 1px solid #d9a86a; border-radius: 8px; padding: 3px 12px; }
+  .crumbs a.active { background: #b98d54; color: #fff; border-color: #b98d54; }
+  h1 { font-size: 20px; margin: 0 0 12px; }
+  /* 汇总卡 */
+  .summary { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
+  .sum-card { background: #fffaf0; border: 2px solid #b98d54; border-radius: 10px; padding: 10px 18px; text-align: center; min-width: 120px; }
+  .sum-card .n { font-size: 24px; font-weight: 700; color: #8a5a10; }
+  .sum-card .t { font-size: 12px; color: #8a6a3c; }
+  table { border-collapse: collapse; width: 100%; background: #fffaf0; border: 2px solid #b98d54; border-radius: 10px; overflow: hidden; }
+  th, td { padding: 7px 12px; text-align: left; border-bottom: 1px solid #e8d5b0; font-size: 13px; }
+  th { background: #f0e2c4; }
+  tr.hit td { font-weight: 700; }
+  .zero { color: #b7a889; }
+  .sec-title { font-size: 16px; margin: 18px 0 8px; }
+  .note { background: #fffaf0; border: 2px solid #b98d54; border-radius: 10px; padding: 10px 14px; font-size: 13px; color: #7a5a10; line-height: 1.7; }
+  .empty { text-align: center; color: #8a6a3c; padding: 30px; }
+  .epochs { font-size: 13px; color: #8a5a10; line-height: 1.9; }
+  .bar { display: inline-block; height: 12px; background: #d9a86a; border-radius: 6px; vertical-align: middle; }
+</style>
+</head>
+<body>
+<nav class="topnav">
+  <span class="brand">🐱 喵帮忙·后台</span>
+  <a href="/admin">后台首页</a>
+  <a href="/kb">知识库</a>
+  <a href="/review">飞轮审核</a>
+  <a href="/observability">观测成本</a>
+  <div class="dropdown">
+    <a href="/topics" class="active">主题分类 ▾</a>
+    <div class="menu">
+      <a href="/topics">主题分布</a>
+      <a href="/acceptance/eval" class="active">评测详情</a>
+      <a href="/acceptance/data">数据产物</a>
+      <a href="/acceptance/errors">错例复核</a>
+    </div>
+  </div>
+</nav>
+
+<div class="crumbs">
+  <span class="root">主题分类器验收 ›</span>
+  <a href="/acceptance/eval" class="active">评测详情</a>
+  <a href="/acceptance/data">数据产物</a>
+  <a href="/acceptance/errors">错例复核</a>
+</div>
+
+<h1>📋 评测详情(F1 报告 + 训练曲线)</h1>
+<div id="body"><div class="empty">加载中…</div></div>
+
+<script>
+function esc(s) { return String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function f3(v) { return (typeof v === "number") ? v.toFixed(3) : "—"; }
+
+async function load() {
+  const box = document.getElementById("body");
+  try {
+    const resp = await fetch("/api/topics/eval");
+    if (!resp.ok) throw new Error("HTTP " + resp.status);
+    const body = await resp.json();
+    if (!body.available) {
+      box.innerHTML = `<div class="empty">${esc(body.hint)}</div>`;
+      return;
+    }
+    const r = body.report;
+    const labels = r.per_label || [];
+    const maxSupport = Math.max(1, ...labels.map(l => l.support || 0));
+    const rows = labels.map(l => {
+      const zero = !l.f1;
+      return `<tr class="${zero ? "" : "hit"}">
+        <td>${esc(l.label)}</td>
+        <td class="${zero ? "zero" : ""}">${f3(l.precision)}</td>
+        <td class="${zero ? "zero" : ""}">${f3(l.recall)}</td>
+        <td class="${zero ? "zero" : ""}">${f3(l.f1)}</td>
+        <td>${l.support ?? "—"}</td>
+        <td><span class="bar" style="width:${Math.round((l.support || 0) / maxSupport * 90)}px"></span></td>
+      </tr>`;
+    }).join("");
+    const epochs = body.epochs || [];
+    const lossMax = Math.max(1e-9, ...epochs.map(e => e.eval_loss || 0));
+    const epochRows = epochs.map(e => {
+      const pct = Math.round((e.eval_loss || 0) / lossMax * 100);
+      return `<div>epoch ${e.epoch}: eval_loss ${f3(e.eval_loss)} · eval_f1 ${f3(e.eval_f1)}
+        <span class="bar" style="width:${pct * 1.6}px"></span></div>`;
+    }).join("") || "<div>暂无训练日志</div>";
+
+    box.innerHTML = `
+      <div class="summary">
+        <div class="sum-card"><div class="n">${f3(r.micro?.f1)}</div><div class="t">micro-F1</div></div>
+        <div class="sum-card"><div class="n">${f3(r.macro?.f1)}</div><div class="t">macro-F1</div></div>
+        <div class="sum-card"><div class="n">${esc(r.threshold ?? "—")}</div><div class="t">二值化阈值</div></div>
+        <div class="sum-card"><div class="n">${esc(r.num_samples ?? "—")}</div><div class="t">测试集条数</div></div>
+      </div>
+      <div class="sec-title">按类 Precision / Recall / F1(非零行加粗)</div>
+      <table>
+        <tr><th>标签</th><th>precision</th><th>recall</th><th>f1</th><th>support</th><th>样本占比</th></tr>
+        ${rows}
+      </table>
+      <div class="sec-title">训练曲线(验证集,每 epoch)</div>
+      <div class="note epochs">${epochRows}</div>
+      <div class="sec-title">口径说明</div>
+      <div class="note">
+        ① 阈值是扫描出来的不是拍的:0.1 偏松(F1 ${(r.threshold_scan?.[0]?.f1 ?? 0.148).toFixed(3)})、${esc(r.threshold ?? 0.2)} 最优、≥0.3 全 0——多标签不平衡下 sigmoid 输出校准在低概率区。<br>
+        ② micro-F1 ${f3(r.micro?.f1)} 是 170 条演示级数据的合理上限(逐样本抽判显示概率分布平坦);真实提升路径:飞轮问题池攒真实数据到每类数百条后重训。<br>
+        ③ 评测脚本与线上推理同一路径(app/topics/evaluate.py ↔ service.predict 同阈值同标签映射)。
+      </div>`;
+  } catch (e) {
+    box.innerHTML = `<div class="empty">加载失败:${esc(e.message)}</div>`;
+  }
+}
+load();
+</script>
+</body>
+</html>

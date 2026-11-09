@@ -231,3 +231,115 @@ def test_questions_label_filter(monkeypatch):
 def test_questions_invalid_label_422():
     resp = _client().get("/api/topics/questions", params={"label": "乱编的类"})
     assert resp.status_code == 422
+
+
+# ── 验收三端点(eval/data/errors) ─────────────────────────────
+
+@pytest.fixture()
+def _eval_dir(tmp_path, monkeypatch):
+    """把 topics_api 的产物目录指到 tmp,产物由用例自备(不依赖真实 data/)。"""
+    import app.api.topics_api as topics_api
+    monkeypatch.setattr(topics_api, "_EVAL_DIR", str(tmp_path))
+    return tmp_path
+
+
+def _put_csv(tmp_path, split, rows):
+    import csv
+    path = tmp_path / f"{split}.csv"
+    with open(path, "w", newline="", encoding="utf-8-sig") as f:
+        w = csv.DictWriter(f, fieldnames=["question", "labels", "split"])
+        w.writeheader()
+        for r in rows:
+            w.writerow(r)
+
+
+def test_eval_missing_returns_unavailable(_eval_dir):
+    resp = _client().get("/api/topics/eval")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["available"] is False and "evaluate" in body["hint"]
+
+
+def test_eval_available_parses_report_and_epochs(_eval_dir):
+    import json
+    (_eval_dir / "eval_report.json").write_text(
+        json.dumps({"micro": {"f1": 0.222}, "per_label": [{"label": "退换货"}]}),
+        encoding="utf-8")
+    (_eval_dir / "train_log.txt").write_text(
+        "# Ch10 训练日志\n"
+        "{'eval_loss': 0.4424, 'eval_f1': 0.125, 'epoch': 1.0}\n"
+        "畸形行不是字典\n"
+        "{'eval_loss': 0.2786, 'eval_f1': 0.2, 'epoch': 5.0}\n",
+        encoding="utf-8")
+    resp = _client().get("/api/topics/eval")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["available"] is True
+    assert body["report"]["micro"]["f1"] == 0.222
+    assert [e["epoch"] for e in body["epochs"]] == [1.0, 5.0]  # 畸形行跳过
+
+
+def test_data_missing_returns_unavailable(_eval_dir):
+    resp = _client().get("/api/topics/data")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["available"] is False and "seed_demo_data" in body["hint"]
+
+
+def test_data_available_counts_labels_and_samples(_eval_dir):
+    import json
+    _put_csv(_eval_dir, "train", [
+        {"question": "买大了想退", "labels": json.dumps(["尺码", "退换货"]), "split": "train"},
+        {"question": "快递到哪了", "labels": json.dumps(["物流"]), "split": "train"},
+    ])
+    _put_csv(_eval_dir, "val", [
+        {"question": "怎么开发票", "labels": json.dumps(["发票"]), "split": "val"},
+    ])
+    _put_csv(_eval_dir, "test", [
+        {"question": "怎么保修", "labels": json.dumps(["保修维修"]), "split": "test"},
+    ])
+    resp = _client().get("/api/topics/data")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["available"] is True
+    assert body["splits"]["train"]["count"] == 2
+    assert body["splits"]["train"]["label_counts"]["退换货"] == 1
+    assert body["splits"]["train"]["label_counts"]["保修维修"] == 0  # 零计数保留
+    assert body["splits"]["val"]["samples"][0]["labels"] == ["发票"]
+
+
+def test_errors_classifier_missing_503(_eval_dir, monkeypatch):
+    import app.api.topics_api as topics_api
+    _put_csv(_eval_dir, "test", [
+        {"question": "买大了想退", "labels": '["尺码", "退换货"]', "split": "test"},
+    ])
+    monkeypatch.setattr(topics_api, "get_classifier", lambda *a, **k: None)
+    resp = _client().get("/api/topics/errors")
+    assert resp.status_code == 503
+    assert "分类器" in resp.json()["detail"]
+
+
+def test_errors_pred_vs_true_sorted_miss_first(_eval_dir, monkeypatch):
+    """三种判定(ok/part/miss)+ 错例排前 + 越界标签过滤。"""
+    import app.api.topics_api as topics_api
+
+    class _Stub:
+        def predict(self, texts):
+            mapping = {
+                "全对": ["退换货"],
+                "半对": ["退换货", "乱编的类"],   # 多打了越界标签 → part
+                "全错": ["其他"],
+            }
+            return [mapping[t] for t in texts]
+    monkeypatch.setattr(topics_api, "get_classifier", lambda *a, **k: _Stub())
+    _put_csv(_eval_dir, "test", [
+        {"question": "全对", "labels": '["退换货"]', "split": "test"},
+        {"question": "半对", "labels": '["退换货", "质量问题"]', "split": "test"},
+        {"question": "全错", "labels": '["物流"]', "split": "test"},
+    ])
+    resp = _client().get("/api/topics/errors")
+    assert resp.status_code == 200
+    items = resp.json()
+    assert [i["status"] for i in items] == ["miss", "part", "ok"]  # 错例排前
+    assert items[1]["pred"] == ["退换货"]  # 越界"乱编的类"被过滤
+    assert items[1]["true"] == ["退换货", "质量问题"]

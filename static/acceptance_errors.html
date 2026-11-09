@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>错例复核 · 喵帮忙</title>
+<style>
+  body { font-family: "Microsoft YaHei", sans-serif; background: #f5eeda; margin: 0; padding: 20px; color: #4e3421; }
+  /* ── 统一导航栏(各后台页复制同一份,当前页标 active) ── */
+  .topnav { display: flex; align-items: center; gap: 4px; background: #fffaf0; border: 2px solid #b98d54; border-radius: 10px; padding: 8px 14px; margin-bottom: 18px; flex-wrap: wrap; }
+  .topnav .brand { font-weight: 700; margin-right: 12px; }
+  .topnav a { color: #8a5a10; text-decoration: none; padding: 4px 10px; border-radius: 6px; font-size: 14px; }
+  .topnav a:hover { background: #fbe6c8; }
+  .topnav a.active { background: #b98d54; color: #fff; }
+  .topnav .dropdown { position: relative; }
+  .topnav .menu { display: none; position: absolute; top: 100%; left: 0; background: #fffaf0; border: 2px solid #b98d54; border-radius: 8px; min-width: 110px; z-index: 9; padding: 4px; }
+  .topnav .dropdown:hover .menu { display: block; }
+  .topnav .menu a { display: block; font-size: 13px; padding: 5px 10px; }
+  .topnav .menu a.active { background: #fbe6c8; }
+  /* ── 面包屑子页签 ── */
+  .crumbs { display: flex; gap: 8px; margin-bottom: 14px; font-size: 13px; }
+  .crumbs .root { color: #8a5a10; font-weight: 700; margin-right: 4px; }
+  .crumbs a { color: #8a5a10; text-decoration: none; background: #fffaf0; border: 1px solid #d9a86a; border-radius: 8px; padding: 3px 12px; }
+  .crumbs a.active { background: #b98d54; color: #fff; border-color: #b98d54; }
+  h1 { font-size: 20px; margin: 0 0 12px; }
+  .stats { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
+  .stat-card { background: #fffaf0; border: 2px solid #b98d54; border-radius: 10px; padding: 10px 18px; text-align: center; min-width: 110px; }
+  .stat-card .n { font-size: 24px; font-weight: 700; }
+  .stat-card .t { font-size: 12px; color: #8a6a3c; }
+  .stat-card.ok .n { color: #4c6e2f; }
+  .stat-card.part .n { color: #b07b1c; }
+  .stat-card.miss .n { color: #a13327; }
+  .item { background: #fffaf0; border: 2px solid #b98d54; border-radius: 10px; padding: 10px 14px; margin-bottom: 10px; }
+  .item.miss { border-color: #c0392b; background: #fdf3ef; }
+  .item.part { border-color: #c9a23f; }
+  .item .q { font-weight: 700; }
+  .item .mark { display: inline-block; margin-right: 8px; font-size: 13px; }
+  .item.miss .mark { color: #a13327; }
+  .item.part .mark { color: #b07b1c; }
+  .item.ok .mark { color: #4c6e2f; }
+  .labels { margin-top: 6px; font-size: 13px; }
+  .chip { display: inline-block; background: #fbe6c8; color: #8a5a10; border: 1px solid #d9a86a; border-radius: 8px; padding: 0 8px; font-size: 12px; margin: 0 4px 2px 0; }
+  .chip.hit { background: #6e9652; color: #fff; border-color: #4c6e2f; }
+  .chip.extra { background: #f7dcd6; color: #a13327; border-color: #c0392b; }
+  .note { background: #fffaf0; border: 2px solid #b98d54; border-radius: 10px; padding: 10px 14px; font-size: 13px; color: #7a5a10; line-height: 1.7; margin-top: 14px; }
+  .empty { text-align: center; color: #8a6a3c; padding: 30px; }
+</style>
+</head>
+<body>
+<nav class="topnav">
+  <span class="brand">🐱 喵帮忙·后台</span>
+  <a href="/admin">后台首页</a>
+  <a href="/kb">知识库</a>
+  <a href="/review">飞轮审核</a>
+  <a href="/observability">观测成本</a>
+  <div class="dropdown">
+    <a href="/topics" class="active">主题分类 ▾</a>
+    <div class="menu">
+      <a href="/topics">主题分布</a>
+      <a href="/acceptance/eval">评测详情</a>
+      <a href="/acceptance/data">数据产物</a>
+      <a href="/acceptance/errors" class="active">错例复核</a>
+    </div>
+  </div>
+</nav>
+
+<div class="crumbs">
+  <span class="root">主题分类器验收 ›</span>
+  <a href="/acceptance/eval">评测详情</a>
+  <a href="/acceptance/data">数据产物</a>
+  <a href="/acceptance/errors" class="active">错例复核</a>
+</div>
+
+<h1>🔍 错例复核(测试集逐样本 预测 vs 真实)</h1>
+<div id="body"><div class="empty">加载中…</div></div>
+
+<script>
+function esc(s) { return String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+const MARK = { ok: "✓ 全对", part: "◐ 部分命中", miss: "✗ 未命中" };
+
+async function load() {
+  const box = document.getElementById("body");
+  try {
+    const resp = await fetch("/api/topics/errors");
+    if (!resp.ok) {
+      const d = await resp.json().catch(() => ({}));
+      throw new Error(d.detail || "HTTP " + resp.status);
+    }
+    const items = await resp.json();
+    const by = { ok: [], part: [], miss: [] };
+    for (const it of items) (by[it.status] || by.miss).push(it);
+
+    const statsHtml = ["ok", "part", "miss"].map(k =>
+      `<div class="stat-card ${k}"><div class="n">${by[k].length}</div><div class="t">${MARK[k]}</div></div>`).join("");
+
+    const chips = (trueLabels, predLabels) => {
+      const tSet = new Set(trueLabels), pSet = new Set(predLabels);
+      const trueChips = trueLabels.map(l =>
+        `<span class="chip ${pSet.has(l) ? "hit" : ""}">${esc(l)}</span>`).join("");
+      const extra = predLabels.filter(l => !tSet.has(l))
+        .map(l => `<span class="chip extra">${esc(l)}(误报)</span>`).join("");
+      return { trueChips, extra };
+    };
+
+    const itemHtml = it => {
+      const { trueChips, extra } = chips(it.true, it.pred);
+      return `<div class="item ${it.status}">
+        <span class="mark">${MARK[it.status] || it.status}</span><span class="q">${esc(it.question)}</span>
+        <div class="labels">真实: ${trueChips || "(空)"}</div>
+        <div class="labels">预测: ${it.pred.map(l => `<span class="chip">${esc(l)}</span>`).join("") || "(无)"}</div>
+        ${extra ? `<div class="labels">${extra}</div>` : ""}
+      </div>`;
+    };
+
+    box.innerHTML = `
+      <div class="stats">${statsHtml}</div>
+      ${items.map(itemHtml).join("") || '<div class="empty">测试集为空</div>'}
+      <div class="note">
+        判定口径:<b>✓ 全对</b>=预测与真实完全一致(多一个少一个标签都算不完美);
+        <b>◐ 部分</b>=有交集但不一致(漏报/误报,红 chip 标误报,未命中的真实标签灰显);
+        <b>✗ 未命中</b>=预测与真实完全无交集。错例排前(端点已排序)。
+        数据规模说明见<a href="/acceptance/eval">评测详情</a>口径说明。
+      </div>`;
+  } catch (e) {
+    box.innerHTML = `<div class="empty">加载失败:${esc(e.message)}<br><small>分类器未训练时先跑 ch10 训练</small></div>`;
+  }
+}
+load();
+</script>
+</body>
+</html>

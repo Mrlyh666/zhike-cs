@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>后台总览 · 喵帮忙</title>
+<style>
+  body { font-family: "Microsoft YaHei", sans-serif; background: #f5eeda; margin: 0; padding: 20px; color: #4e3421; }
+  /* ── 统一导航栏(各后台页复制同一份,当前页标 active) ── */
+  .topnav { display: flex; align-items: center; gap: 4px; background: #fffaf0; border: 2px solid #b98d54; border-radius: 10px; padding: 8px 14px; margin-bottom: 18px; flex-wrap: wrap; }
+  .topnav .brand { font-weight: 700; margin-right: 12px; }
+  .topnav a { color: #8a5a10; text-decoration: none; padding: 4px 10px; border-radius: 6px; font-size: 14px; }
+  .topnav a:hover { background: #fbe6c8; }
+  .topnav a.active { background: #b98d54; color: #fff; }
+  .topnav .dropdown { position: relative; }
+  .topnav .menu { display: none; position: absolute; top: 100%; left: 0; background: #fffaf0; border: 2px solid #b98d54; border-radius: 8px; min-width: 110px; z-index: 9; padding: 4px; }
+  .topnav .dropdown:hover .menu { display: block; }
+  .topnav .menu a { display: block; font-size: 13px; padding: 5px 10px; }
+  /* ── 卡片总览 ── */
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .sub { color: #8a5a10; font-size: 13px; margin-bottom: 16px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
+  .card { background: #fffaf0; border: 2px solid #b98d54; border-radius: 10px; padding: 14px 16px; cursor: pointer; transition: transform .1s; }
+  .card:hover { transform: translateY(-2px); background: #fff4e0; }
+  .card h2 { font-size: 15px; margin: 0 0 10px; }
+  .stat { margin: 6px 0; }
+  .stat .n { font-size: 22px; font-weight: 700; color: #8a5a10; }
+  .stat .t { font-size: 12px; color: #8a6a3c; margin-left: 6px; }
+  .desc { font-size: 12px; color: #8a6a3c; margin-top: 10px; }
+  .err { color: #c0392b; font-size: 12px; }
+</style>
+</head>
+<body>
+<nav class="topnav">
+  <span class="brand">🐱 喵帮忙·后台</span>
+  <a href="/admin" class="active">后台首页</a>
+  <a href="/kb">知识库</a>
+  <a href="/review">飞轮审核</a>
+  <a href="/observability">观测成本</a>
+  <div class="dropdown">
+    <a href="/topics">主题分类 ▾</a>
+    <div class="menu">
+      <a href="/topics">主题分布</a>
+      <a href="/acceptance/eval">评测详情</a>
+      <a href="/acceptance/data">数据产物</a>
+      <a href="/acceptance/errors">错例复核</a>
+    </div>
+  </div>
+</nav>
+
+<h1>后台总览</h1>
+<div class="sub">各模块关键计数一眼看全;模块不可达时显示 —,不影响其它卡片。点击卡片进入模块页。</div>
+<div class="grid" id="grid"></div>
+
+<script>
+function esc(s) { return String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function num(v) { return (v === undefined || v === null) ? "—" : v; }
+async function jget(url, timeoutMs = 15000) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), timeoutMs);
+  try {
+    const r = await fetch(url, { signal: ctl.signal });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    return await r.json();
+  } finally { clearTimeout(timer); }
+}
+
+const MODULES = [
+  {
+    key: "kb", title: "📚 知识库", href: "/kb",
+    desc: "MySQL 权威源 + Milvus 向量双写,建库与库存闸",
+    async load() {
+      const d = await jget("/api/kb/inventory");
+      return [["条目块数", num(d.chunks ?? d.total ?? d.chunk_count)], ["待向量化", num(d.pending ?? d.vector_pending)]];
+    },
+  },
+  {
+    key: "review", title: "🔄 飞轮审核", href: "/review",
+    desc: "低置信度问题 → 标准化归并 → 人工核准回写知识库",
+    async load() {
+      const d = await jget("/api/review/queue");
+      const pending = d.filter(x => x.review_status === "待审").length;
+      const approved = d.filter(x => x.review_status === "通过").length;
+      return [["待审", pending], ["通过", approved]];
+    },
+  },
+  {
+    key: "obs", title: "📊 观测成本", href: "/observability",
+    desc: "Langfuse trace 树 + 按意图 token 聚合(60s 缓存)",
+    async load() {
+      const d = await jget("/api/observability/cost-by-intent", 25000);
+      const total = d.reduce((s, x) => s + (x.total_tokens || 0), 0);
+      return [["意图数", d.length], ["累计 tokens", total]];
+    },
+  },
+  {
+    key: "topics", title: "🏷️ 主题分类器", href: "/topics",
+    desc: "问题池多标签归类;验收含评测详情/数据产物/错例复核",
+    async load() {
+      const d = await jget("/api/topics/stats");
+      const classified = d.reduce((s, x) => s + x.count, 0);
+      return [["已归类", classified], ["命中类数", d.filter(x => x.count > 0).length + "/17"]];
+    },
+  },
+  {
+    key: "eval", title: "📈 评估趋势", href: "/observability",
+    desc: "eval_runs 历轮 recall/mrr/faithfulness 趋势",
+    async load() {
+      const d = await jget("/api/eval/trend", 20000);
+      if (!d.length) throw new Error("暂无评估记录");
+      const last = d[d.length - 1];
+      const m = last.metrics || last;
+      return [["recall", num(m.recall ?? m.recall_at_k)], ["mrr", num(m.mrr)]];
+    },
+  },
+];
+
+async function render() {
+  const grid = document.getElementById("grid");
+  grid.innerHTML = "";
+  await Promise.all(MODULES.map(async mod => {
+    const card = document.createElement("div");
+    card.className = "card";
+    card.innerHTML = `<h2>${mod.title}</h2><div class="stats"><div class="stat">加载中…</div></div><div class="desc">${mod.desc}</div>`;
+    card.addEventListener("click", () => location.href = mod.href);
+    grid.appendChild(card);
+    const box = card.querySelector(".stats");
+    try {
+      const stats = await mod.load();
+      box.innerHTML = stats.map(([t, n]) =>
+        `<div class="stat"><span class="n">${esc(n)}</span><span class="t">${esc(t)}</span></div>`).join("");
+    } catch (e) {
+      box.innerHTML = `<div class="err">模块不可达(${esc(e.message)})</div>`;
+    }
+  }));
+}
+render();
+setInterval(render, 60000); // 1 分钟自动刷新
+</script>
+</body>
+</html>

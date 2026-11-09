@@ -21,10 +21,37 @@
   .empty { text-align: center; color: #8a6a3c; padding: 30px; }
   a.back { color: #8a5a10; }
   .hint { font-size: 12px; color: #8a6a3c; margin-top: 10px; }
+  /* ── 统一导航栏(各后台页复制同一份,当前页标 active) ── */
+  .topnav { display: flex; align-items: center; gap: 4px; background: #fffaf0; border: 2px solid #b98d54; border-radius: 10px; padding: 8px 14px; margin-bottom: 18px; flex-wrap: wrap; }
+  .topnav .brand { font-weight: 700; margin-right: 12px; }
+  .topnav a { color: #8a5a10; text-decoration: none; padding: 4px 10px; border-radius: 6px; font-size: 14px; }
+  .topnav a:hover { background: #fbe6c8; }
+  .topnav a.active { background: #b98d54; color: #fff; }
+  .topnav .dropdown { position: relative; }
+  .topnav .menu { display: none; position: absolute; top: 100%; left: 0; background: #fffaf0; border: 2px solid #b98d54; border-radius: 8px; min-width: 110px; z-index: 9; padding: 4px; }
+  .topnav .dropdown:hover .menu { display: block; }
+  .topnav .menu a { display: block; font-size: 13px; padding: 5px 10px; }
+  .topnav .menu a.active { background: #fbe6c8; }
 </style>
 </head>
 <body>
-<h1>📊 主题分布 <a class="back" href="/review">← 飞轮后台</a> · <a class="back" href="/observability">观测与成本</a> · <a class="back" href="/">聊天页</a></h1>
+<nav class="topnav">
+  <span class="brand">🐱 喵帮忙·后台</span>
+  <a href="/admin">后台首页</a>
+  <a href="/kb">知识库</a>
+  <a href="/review">飞轮审核</a>
+  <a href="/observability">观测成本</a>
+  <div class="dropdown">
+    <a href="/topics" class="active">主题分类 ▾</a>
+    <div class="menu">
+      <a href="/topics" class="active">主题分布</a>
+      <a href="/acceptance/eval">评测详情</a>
+      <a href="/acceptance/data">数据产物</a>
+      <a href="/acceptance/errors">错例复核</a>
+    </div>
+  </div>
+</nav>
+<h1>📊 主题分布</h1>
 <div class="sub">低置信度问题按 17 类主题归类,哪类堆得多一眼能看出来,决定先补哪块知识。</div>
 <div class="toolbar">
   <button class="btn" id="classify">▶ 归类一批(把问题池新攒的归类)</button>

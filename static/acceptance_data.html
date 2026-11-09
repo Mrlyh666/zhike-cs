@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>数据产物 · 喵帮忙</title>
+<style>
+  body { font-family: "Microsoft YaHei", sans-serif; background: #f5eeda; margin: 0; padding: 20px; color: #4e3421; }
+  /* ── 统一导航栏(各后台页复制同一份,当前页标 active) ── */
+  .topnav { display: flex; align-items: center; gap: 4px; background: #fffaf0; border: 2px solid #b98d54; border-radius: 10px; padding: 8px 14px; margin-bottom: 18px; flex-wrap: wrap; }
+  .topnav .brand { font-weight: 700; margin-right: 12px; }
+  .topnav a { color: #8a5a10; text-decoration: none; padding: 4px 10px; border-radius: 6px; font-size: 14px; }
+  .topnav a:hover { background: #fbe6c8; }
+  .topnav a.active { background: #b98d54; color: #fff; }
+  .topnav .dropdown { position: relative; }
+  .topnav .menu { display: none; position: absolute; top: 100%; left: 0; background: #fffaf0; border: 2px solid #b98d54; border-radius: 8px; min-width: 110px; z-index: 9; padding: 4px; }
+  .topnav .dropdown:hover .menu { display: block; }
+  .topnav .menu a { display: block; font-size: 13px; padding: 5px 10px; }
+  .topnav .menu a.active { background: #fbe6c8; }
+  /* ── 面包屑子页签 ── */
+  .crumbs { display: flex; gap: 8px; margin-bottom: 14px; font-size: 13px; }
+  .crumbs .root { color: #8a5a10; font-weight: 700; margin-right: 4px; }
+  .crumbs a { color: #8a5a10; text-decoration: none; background: #fffaf0; border: 1px solid #d9a86a; border-radius: 8px; padding: 3px 12px; }
+  .crumbs a.active { background: #b98d54; color: #fff; border-color: #b98d54; }
+  h1 { font-size: 20px; margin: 0 0 12px; }
+  .splits { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
+  .split-card { background: #fffaf0; border: 2px solid #b98d54; border-radius: 10px; padding: 10px 18px; text-align: center; min-width: 140px; }
+  .split-card .n { font-size: 24px; font-weight: 700; color: #8a5a10; }
+  .split-card .t { font-size: 12px; color: #8a6a3c; }
+  table { border-collapse: collapse; width: 100%; background: #fffaf0; border: 2px solid #b98d54; border-radius: 10px; overflow: hidden; margin-bottom: 16px; }
+  th, td { padding: 6px 12px; text-align: left; border-bottom: 1px solid #e8d5b0; font-size: 13px; }
+  th { background: #f0e2c4; }
+  .row { display: flex; align-items: center; gap: 10px; padding: 3px 4px; }
+  .lbl { width: 92px; font-weight: 700; text-align: right; flex-shrink: 0; font-size: 13px; }
+  .bar { flex: 0 0 240px; background: #eadfc4; border-radius: 6px; height: 16px; overflow: hidden; }
+  .bar > span { display: block; height: 100%; background: linear-gradient(90deg, #d9a86a, #b98d54); }
+  .n { width: 36px; text-align: right; font-variant-numeric: tabular-nums; color: #8a5a10; font-weight: 700; font-size: 13px; }
+  .chip { display: inline-block; background: #fbe6c8; color: #8a5a10; border: 1px solid #d9a86a; border-radius: 8px; padding: 0 8px; font-size: 12px; margin-right: 4px; }
+  .sec-title { font-size: 16px; margin: 18px 0 8px; }
+  .note { background: #fffaf0; border: 2px solid #b98d54; border-radius: 10px; padding: 10px 14px; font-size: 13px; color: #7a5a10; line-height: 1.7; }
+  .empty { text-align: center; color: #8a6a3c; padding: 30px; }
+</style>
+</head>
+<body>
+<nav class="topnav">
+  <span class="brand">🐱 喵帮忙·后台</span>
+  <a href="/admin">后台首页</a>
+  <a href="/kb">知识库</a>
+  <a href="/review">飞轮审核</a>
+  <a href="/observability">观测成本</a>
+  <div class="dropdown">
+    <a href="/topics" class="active">主题分类 ▾</a>
+    <div class="menu">
+      <a href="/topics">主题分布</a>
+      <a href="/acceptance/eval">评测详情</a>
+      <a href="/acceptance/data" class="active">数据产物</a>
+      <a href="/acceptance/errors">错例复核</a>
+    </div>
+  </div>
+</nav>
+
+<div class="crumbs">
+  <span class="root">主题分类器验收 ›</span>
+  <a href="/acceptance/eval">评测详情</a>
+  <a href="/acceptance/data" class="active">数据产物</a>
+  <a href="/acceptance/errors">错例复核</a>
+</div>
+
+<h1>📦 数据产物(三份 split 概览 + 样例)</h1>
+<div id="body"><div class="empty">加载中…</div></div>
+
+<script>
+function esc(s) { return String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+
+async function load() {
+  const box = document.getElementById("body");
+  try {
+    const resp = await fetch("/api/topics/data");
+    if (!resp.ok) throw new Error("HTTP " + resp.status);
+    const body = await resp.json();
+    if (!body.available) {
+      box.innerHTML = `<div class="empty">${esc(body.hint)}</div>`;
+      return;
+    }
+    const sp = body.splits;
+    const total = (sp.train?.count || 0) + (sp.val?.count || 0) + (sp.test?.count || 0);
+    const splitCards = ["train", "val", "test"].map(k =>
+      `<div class="split-card"><div class="n">${sp[k]?.count ?? 0}</div>
+       <div class="t">${k}(${total ? Math.round((sp[k]?.count || 0) / total * 100) : 0}%)</div></div>`).join("");
+
+    // 各类标签分布(合并三份,与 /topics 同款横向条形)
+    const counts = {};
+    for (const k of ["train", "val", "test"])
+      for (const [lab, c] of Object.entries(sp[k]?.label_counts || {}))
+        counts[lab] = (counts[lab] || 0) + c;
+    const max = Math.max(1, ...Object.values(counts));
+    const bars = Object.entries(counts).map(([lab, c]) =>
+      `<div class="row"><div class="lbl">${esc(lab)}</div>
+       <div class="bar"><span style="width:${Math.round(c / max * 100)}%"></span></div>
+       <div class="n">${c}</div></div>`).join("");
+
+    const sampleTable = k => `
+      <div class="sec-title">${k} 样例预览(前 5 条)</div>
+      <table><tr><th>问题</th><th>标签</th></tr>
+      ${(sp[k]?.samples || []).map(s =>
+        `<tr><td>${esc(s.question)}</td><td>${s.labels.map(l => `<span class="chip">${esc(l)}</span>`).join("")}</td></tr>`).join("")}
+      </table>`;
+
+    box.innerHTML = `
+      <div class="splits">${splitCards}</div>
+      <div class="sec-title">各类标签分布(三份合并)</div>
+      <div style="background:#fffaf0;border:2px solid #b98d54;border-radius:10px;padding:10px 14px;margin-bottom:6px">${bars}</div>
+      ${sampleTable("train")}${sampleTable("val")}${sampleTable("test")}
+      <div class="sec-title">数据说明</div>
+      <div class="note">
+        ① 数据由 <b>确定性 seed 生成</b>(app/topics/seed_demo_data.py,17 类×10 条手写多标签),可复现、不依赖 LLM——LLM 批量造数因端点 cancel 卡死弃用(教训记 dev-notes/ch10.md)。<br>
+        ② 切分为样本级迭代分层 80/10/10,多标签样本按任一类计;边界用例(买大了想退=尺码+退换货)已覆盖。<br>
+        ③ 清洗:手机号脱敏、订单号打码、去重;越界标签过滤,主标签缺失兜底「其他」。
+      </div>`;
+  } catch (e) {
+    box.innerHTML = `<div class="empty">加载失败:${esc(e.message)}</div>`;
+  }
+}
+load();
+</script>
+</body>
+</html>

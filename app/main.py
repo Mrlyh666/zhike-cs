@@ -71,6 +71,12 @@ def index() -> FileResponse:
     return FileResponse("static/index.html")
 
 
+@app.get("/admin")
+def admin_console() -> FileResponse:
+    """后台首页:各模块卡片总览(并行 fetch 各模块 stats,fail-open)。"""
+    return FileResponse("static/admin.html")
+
+
 @app.get("/kb")
 def kb_console() -> FileResponse:
     """知识库运维台(§4 六区块;静态页 T7 落盘)。"""
@@ -99,3 +105,21 @@ def topics_console() -> FileResponse:
 def topics_questions_console() -> FileResponse:
     """Ch10 类目问题列表页(按 label 过滤)。"""
     return FileResponse("static/topics_questions.html")
+
+
+@app.get("/acceptance/eval")
+def acceptance_eval_console() -> FileResponse:
+    """分类器验收 · 评测详情(F1 报告 + 训练曲线)。"""
+    return FileResponse("static/acceptance_eval.html")
+
+
+@app.get("/acceptance/data")
+def acceptance_data_console() -> FileResponse:
+    """分类器验收 · 数据产物(三份 split 概览 + 样例)。"""
+    return FileResponse("static/acceptance_data.html")
+
+
+@app.get("/acceptance/errors")
+def acceptance_errors_console() -> FileResponse:
+    """分类器验收 · 错例复核(逐样本 预测vs真实)。"""
+    return FileResponse("static/acceptance_errors.html")
