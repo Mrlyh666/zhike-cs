@@ -80,7 +80,12 @@ const MODULES = [
     desc: "MySQL 权威源 + Milvus 向量双写,建库与库存闸",
     async load() {
       const d = await jget("/api/kb/inventory");
-      return [["条目块数", num(d.chunks ?? d.total ?? d.chunk_count)], ["待向量化", num(d.pending ?? d.vector_pending)]];
+      return [
+        ["条目块数", num(d.chunks_total)],
+        ["待向量化", num(d.pending)],
+        ["Milvus 条数", num(d.milvus_count)],
+        ["双写状态", d.dual_write ? (d.dual_write.ok ? "一致" : (d.dual_write.note || "不一致")) : "—"],
+      ];
     },
   },
   {
