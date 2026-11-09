@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>主题分布 · 喵帮忙</title>
+<style>
+  body { font-family: "Microsoft YaHei", sans-serif; background: #f5eeda; margin: 0; padding: 20px; color: #4e3421; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .sub { color: #8a5a10; font-size: 13px; margin-bottom: 14px; }
+  .toolbar { margin-bottom: 14px; }
+  .btn { border: 2px solid #4e3421; border-radius: 6px; padding: 6px 14px; cursor: pointer; background: #f5eeda; font-family: inherit; font-weight: 700; }
+  .btn:disabled { opacity: .5; cursor: not-allowed; }
+  .total { display: inline-block; margin-left: 12px; background: #ffe6bd; border-radius: 10px; padding: 3px 12px; font-weight: 700; }
+  .row { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 8px; cursor: pointer; }
+  .row:hover { background: #fffaf0; }
+  .lbl { width: 92px; font-weight: 700; text-align: right; flex-shrink: 0; }
+  .bar { flex: 1; background: #eadfc4; border-radius: 6px; height: 22px; overflow: hidden; }
+  .bar > span { display: block; height: 100%; background: linear-gradient(90deg, #d9a86a, #b98d54); border-radius: 6px 0 0 6px; }
+  .bar.zero > span { width: 0 !important; }
+  .n { width: 44px; text-align: right; font-variant-numeric: tabular-nums; color: #8a5a10; font-weight: 700; }
+  .empty { text-align: center; color: #8a6a3c; padding: 30px; }
+  a.back { color: #8a5a10; }
+  .hint { font-size: 12px; color: #8a6a3c; margin-top: 10px; }
+</style>
+</head>
+<body>
+<h1>📊 主题分布 <a class="back" href="/review">← 飞轮后台</a> · <a class="back" href="/observability">观测与成本</a> · <a class="back" href="/">聊天页</a></h1>
+<div class="sub">低置信度问题按 17 类主题归类,哪类堆得多一眼能看出来,决定先补哪块知识。</div>
+<div class="toolbar">
+  <button class="btn" id="classify">▶ 归类一批(把问题池新攒的归类)</button>
+  <span class="total" id="total">归类中…</span>
+</div>
+<div id="list"><div class="empty">加载中…</div></div>
+<div class="hint">点击任意一行查看该类目下的具体问题。分类器未训练或问题池为空时,各类计数为 0。</div>
+
+<script>
+function esc(s) { return String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+
+async function load() {
+  const box = document.getElementById("list");
+  const total = document.getElementById("total");
+  try {
+    const resp = await fetch("/api/topics/stats");
+    if (!resp.ok) throw new Error("HTTP " + resp.status);
+    const rows = await resp.json();
+    if (!rows.length) { box.innerHTML = `<div class="empty">暂无数据</div>`; total.textContent = "共 0 条"; return; }
+    const max = Math.max(1, ...rows.map(r => r.count));
+    const grand = rows.reduce((s, r) => s + r.count, 0);
+    total.textContent = `共 ${grand} 条归类`;
+    box.innerHTML = "";
+    for (const r of rows) {
+      const el = document.createElement("div");
+      el.className = "row";
+      const pct = (r.count / max * 100).toFixed(1);
+      el.innerHTML =
+        `<div class="lbl">${esc(r.label)}</div>` +
+        `<div class="bar ${r.count ? "" : "zero"}"><span style="width:${r.count ? pct : 0}%"></span></div>` +
+        `<div class="n">${r.count}</div>`;
+      el.addEventListener("click", () => {
+        location.href = `/topics/questions?label=${encodeURIComponent(r.label)}`;
+      });
+      box.appendChild(el);
+    }
+  } catch (e) {
+    box.innerHTML = `<div class="empty">统计不可用:${esc(e.message)}<br><small>可能是后端未启动,或分类器未训练</small></div>`;
+    total.textContent = "—";
+  }
+}
+
+document.getElementById("classify").addEventListener("click", async () => {
+  const btn = document.getElementById("classify");
+  btn.disabled = true;
+  const old = btn.textContent;
+  btn.textContent = "归类中…";
+  try {
+    const resp = await fetch("/api/topics/classify-batch", { method: "POST" });
+    if (!resp.ok) throw new Error(resp.status === 503 ? "分类器未训练(先跑 ch10 训练)" : "HTTP " + resp.status);
+    const d = await resp.json();
+    btn.textContent = `✔ 新归类 ${d.classified} 条`;
+  } catch (e) {
+    btn.textContent = "✘ " + e.message;
+  }
+  setTimeout(() => { btn.textContent = old; btn.disabled = false; load(); }, 1200);
+});
+
+load();
+</script>
+</body>
+</html>
