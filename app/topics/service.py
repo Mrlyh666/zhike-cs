@@ -67,13 +67,19 @@ def load_classifier(model_dir: str = DEFAULT_MODEL_DIR) -> Classifier | None:
 
 
 def get_classifier(model_dir: str = DEFAULT_MODEL_DIR) -> Classifier | None:
-    """进程内单例:首次加载后缓存,避免每次请求重复加载模型。"""
+    """进程内单例:仅成功加载才缓存;失败(未训练/目录缺失)不缓存,下次请求重试。
+
+    失败不缓存的原因:模型训练完成/目录还原后,下一个请求应自动恢复,
+    不能因早期一次失败把 None 永久钉死在单例里(503 残留)。
+    """
     global _classifier, _loaded
     if _loaded:
         return _classifier
-    _classifier = load_classifier(model_dir)
-    _loaded = True
-    return _classifier
+    clf = load_classifier(model_dir)
+    if clf is not None:
+        _classifier = clf
+        _loaded = True
+    return clf
 
 
 def reset_classifier() -> None:

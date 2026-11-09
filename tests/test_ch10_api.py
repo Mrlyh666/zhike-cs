@@ -170,6 +170,24 @@ def test_get_classifier_caches(monkeypatch):
     assert calls["n"] == 1  # 单例,只加载一次
 
 
+def test_get_classifier_failure_not_cached(monkeypatch):
+    """加载失败 → None 不缓存,还原后下一请求自动重试成功(503 不残留)。"""
+    import app.topics.service as service
+    service.reset_classifier()
+    calls = {"n": 0}
+    stub = object()
+
+    def fake_load(model_dir):
+        calls["n"] += 1
+        return None if calls["n"] == 1 else stub
+
+    monkeypatch.setattr(service, "load_classifier", fake_load)
+    assert service.get_classifier("x") is None  # 首次失败
+    assert service._loaded is False  # 不缓存,可重试
+    assert service.get_classifier("x") is stub  # 还原后自动恢复
+    assert calls["n"] == 2
+
+
 # ── stats ─────────────────────────────────────────────────────
 
 def test_stats_zero_count_kept(monkeypatch):
