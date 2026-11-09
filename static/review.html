@@ -50,6 +50,10 @@
   .score-hi { background: #e4efd8; color: #4c6e2f; }
   .score-mid { background: #f3dd9a; color: #7a5a10; }
   .score-lo { background: #f7dcd6; color: #a13327; }
+  .score-tag { display: inline-block; font-size: 11px; padding: 0 6px; border-radius: 6px; margin-right: 6px; border: 1px solid; }
+  .score-tag.hi { background: #e4efd8; color: #4c6e2f; border-color: #7fa35a; }
+  .score-tag.mid { background: #f3dd9a; color: #7a5a10; border-color: #c9a23f; }
+  .score-tag.lo { background: #f7dcd6; color: #a13327; border-color: #c0392b; }
   .score-note { font-size: 12px; color: #8a6a3c; margin-top: 6px; line-height: 1.6; }
 </style>
 </head>
@@ -118,6 +122,13 @@ function scoreClass(v) {
   const s = Number(v) || 0;
   return s >= 0.8 ? "score-hi" : (s >= 0.55 ? "score-mid" : "score-lo");
 }
+// 档位文字:该分数说明这个缺口属于什么项
+function scoreText(v) {
+  const s = Number(v) || 0;
+  if (s >= 0.8) return "知识库已有相关内容 → 该补答案话术";
+  if (s >= 0.55) return "擦边命中 → 可补知识或优化话术";
+  return "知识库真缺 → 该补知识内容本身";
+}
 function scoreLabel(c) {
   if (c.score_is_rrf) return "混合检索排序分(与相似度不同尺度,仅供比较排序)";
   return "相似度分(0~1,越接近 1 越相似;0.55 为入库检索门槛)";
@@ -129,8 +140,12 @@ async function showDetail(id) {
   const d = await resp.json();
   const srcs = (d.sources || []).map(s =>
     `<div class="src"><div>${esc(s.raw_question)} <span class="tag">[${esc(s.source)}]</span></div>` +
-    (s.retrieved_chunks ? `<div class="chunks">召回快照:` + s.retrieved_chunks.map(c =>
-      `<div><span class="score-chip ${scoreClass(c.score)}">${Number(c.score).toFixed(3)}</span>${esc(c.content)}</div>`).join("") +
+    (s.retrieved_chunks ? `<div class="chunks">召回快照:` + s.retrieved_chunks.map(c => {
+      const cls = scoreClass(c.score);
+      const tagCls = cls.replace("score-", "");  // hi/mid/lo
+      return `<div><span class="score-chip ${cls}">${Number(c.score).toFixed(3)}</span>` +
+        `<span class="score-tag ${tagCls}">${esc(scoreText(c.score))}</span>${esc(c.content)}</div>`;
+    }).join("") +
       `<div class="score-note">分数含义:${esc(scoreLabel(s.retrieved_chunks[0] || {}))}。分档:≥0.8 绿=知识库已有相关内容,缺口多在答案话术;0.55~0.8 黄=擦边命中;<0.55 红=知识库真缺这块,该补内容本身。</div></div>`
       : `<div class="tag">该轮未走检索,无召回快照</div>`) + `</div>`).join("");
 
