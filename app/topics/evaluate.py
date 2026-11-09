@@ -1,9 +1,9 @@
 """Ch10 多标签主题分类器评测(T4):加载 T3 产出的模型,test 集推理,产出 eval_report.json(不重训)。
 
-CLI: python -m app.topics.evaluate --model data/ch10/model --test data/ch10/test.csv [--threshold 0.5]
+CLI: python -m app.topics.evaluate --model data/ch10/model --test data/ch10/test.csv [--threshold 0.2]
   --model     模型目录(tokenizer + 权重 + label_map.json,T3 train.py 产出)
   --test      测试集 CSV(utf-8-sig,列 question/labels/split,labels 为 JSON 数组字符串)
-  --threshold sigmoid 逐类二值化阈值(默认 0.5,与 train.py THRESHOLD 同口径)
+  --threshold sigmoid 逐类二值化阈值(默认 0.2,与 train.py THRESHOLD 同口径)
 
 产出:与 --model 同级的 eval_report.json(data/ch10/model → data/ch10/eval_report.json):
 17 类逐类 P/R/F1、micro/macro、17×17 逐类误判矩阵(多标签阈值化口径,note 注明)。
@@ -25,8 +25,8 @@ from sklearn.metrics import (
 )
 from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
-from app.topics.taxonomy import LABELS
-from app.topics.train import SEQ_LEN, THRESHOLD, load_split
+from app.topics.taxonomy import LABELS, SEQ_LEN, THRESHOLD
+from app.topics.train import load_split
 
 BATCH_SIZE = 16  # CPU 推理批(test 集几十条量级)
 
@@ -134,7 +134,7 @@ def main():
     )
     parser.add_argument("--model", type=str, default="data/ch10/model", help="模型目录(默认 data/ch10/model)")
     parser.add_argument("--test", type=str, default="data/ch10/test.csv", help="测试集 CSV(默认 data/ch10/test.csv)")
-    parser.add_argument("--threshold", type=float, default=THRESHOLD, help="sigmoid 逐类二值化阈值(默认 0.5)")
+    parser.add_argument("--threshold", type=float, default=THRESHOLD, help="sigmoid 逐类二值化阈值(默认 0.2)")
     args = parser.parse_args()
 
     model_dir = args.model

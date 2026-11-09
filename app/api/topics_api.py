@@ -5,6 +5,7 @@
 分类器未训练/不可用 → 503(fail-open,不裸栈);无待归类 → {"classified": 0}。
 """
 from fastapi import APIRouter, HTTPException, Query
+from sqlalchemy.exc import IntegrityError
 
 from app.db.models import LowConfidenceQuestion, TopicClassification
 from app.db.session import SessionLocal
@@ -37,7 +38,11 @@ def classify_batch(limit: int = Query(500, ge=1, le=2000)) -> dict:
             for r, labs in zip(pending, predicted):
                 labs = [l for l in labs if l in _VALID_LABELS] or ["其他"]
                 session.add(TopicClassification(question_id=r.id, labels=labs))
-            session.commit()
+            try:
+                session.commit()
+            except IntegrityError:
+                # 并发/重复触发撞 question_id 唯一键 → 回滚视为已归类(兜底,不 503)
+                session.rollback()
             return {"classified": len(pending)}
     except HTTPException:
         raise

@@ -1,5 +1,10 @@
 """Ch10 17 类权威类目表(spec §5):标签映射顺序即 LABELS 下标,勿改序。"""
 
+# 模型序列长度与多标签二值化阈值:训练/推理/评估三处统一引用。
+# 放本模块(纯常量无重依赖),避免 service 顶层 import train 拖入 torch/transformers。
+SEQ_LEN = 64
+THRESHOLD = 0.2
+
 # 顺序固定 = 标签映射顺序(模型输出 index → label)
 LABELS: list[str] = [
     "退换货",

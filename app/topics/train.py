@@ -26,7 +26,7 @@ from transformers import (
     TrainingArguments,
 )
 
-from app.topics.taxonomy import LABELS
+from app.topics.taxonomy import LABELS, SEQ_LEN, THRESHOLD
 
 # 基础模型:本地目录优先(演示环境 huggingface.co 直连不通,模型用 curl 从镜像下到本地),
 # 本地缺权重则回退 hub id(正常联网环境)。
@@ -38,10 +38,6 @@ MODEL_NAME = (
     if os.path.isfile(os.path.join(_LOCAL_MODEL, "pytorch_model.bin"))
     else "hfl/chinese-roberta-wwm-ext"
 )
-SEQ_LEN = 64
-# 多标签不平衡:正类先验仅 ~10%,sigmoid 输出校准到低概率区,0.5 阈值恒 0(F1 恒 0);
-# 0.2 是多标签低阈值合理起点,训练后用 T4 在测试集校准。
-THRESHOLD = 0.2
 
 
 # ── 数据 ──────────────────────────────────────────────────────────────────────
@@ -98,7 +94,7 @@ class TopicDataset(torch.utils.data.Dataset):
 # ── 指标 ──────────────────────────────────────────────────────────────────────
 
 def compute_metrics(eval_pred) -> dict:
-    """sigmoid 阈值 0.5 二值化 → micro/macro precision/recall/f1。
+    """sigmoid 阈值(THRESHOLD=0.2,见 taxonomy.py)二值化 → micro/macro precision/recall/f1。
 
     "f1" 键为 micro-F1,供 metric_for_best_model 选用。
     """
@@ -132,11 +128,11 @@ def main():
     full_train_n = len(train_qs)
     val_qs, val_labs = load_split(os.path.join(args.data, "val.csv"))
     test_qs, test_labs = load_split(os.path.join(args.data, "test.csv"))
-    smoke_train_n = len(train_qs)
     if args.smoke:
         train_qs, train_labs = train_qs[:100], train_labs[:100]
         val_qs, val_labs = val_qs[:100], val_labs[:100]
         test_qs, test_labs = test_qs[:100], test_labs[:100]
+    smoke_train_n = len(train_qs)  # 截断后采集,保证 full/smoke 比率正确(估算全量耗时)
     print(
         f"[load] train={len(train_qs)}(全量 {full_train_n}) "
         f"val={len(val_qs)} test={len(test_qs)} smoke={args.smoke}"

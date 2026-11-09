@@ -8,14 +8,13 @@ torch/transformers 在加载时延迟导入:未安装时 import 本模块不崩(
 import json
 import os
 
-from app.topics.taxonomy import LABELS
-from app.topics.train import SEQ_LEN, THRESHOLD
+from app.topics.taxonomy import LABELS, SEQ_LEN, THRESHOLD
 
 DEFAULT_MODEL_DIR = "data/ch10/model"
 
 
 class Classifier:
-    """多标签主题分类器:tokenizer + 权重 + label_map,seq_len 64 / 阈值 0.5。"""
+    """多标签主题分类器:tokenizer + 权重 + label_map,seq_len 64 / 阈值 0.2(taxonomy.THRESHOLD)。"""
 
     def __init__(self, model_dir: str):
         import torch  # noqa: F841  (no_grad 在 predict 用)
