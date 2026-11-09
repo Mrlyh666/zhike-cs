@@ -74,7 +74,8 @@
     </div>
   </div>
 </nav>
-<h1>🗂 飞轮待审队列</h1>
+<h1 style="display:flex;align-items:center">🗂 飞轮待审队列
+  <button class="btn" id="refresh" style="margin-left:12px" title="重新拉取队列">↻ 刷新</button></h1>
 <details class="flywheel-note">
   <summary>什么会进入数据飞轮？(点开说明)</summary>
   <div class="grid3">
@@ -184,6 +185,7 @@ function hide() {
   document.getElementById("detail").style.display = "none";
 }
 document.getElementById("mask").addEventListener("click", hide);
+document.getElementById("refresh").addEventListener("click", load);
 load();
 </script>
 </body>
