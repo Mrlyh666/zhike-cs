@@ -145,5 +145,7 @@ async def chat(req: ChatRequest, request: Request) -> StreamingResponse:
         finally:
             if _lf_handler:
                 _lf_handler.flush()  # Ch09: 所有路径(含异常)都推送 trace,否则 intent 元数据丢失
+            from app.api.observability_api import clear_current_handler
+            clear_current_handler()  # Ch09: finally 清理,防残留句柄串到后续请求
 
     return StreamingResponse(event_stream(), media_type="text/event-stream")

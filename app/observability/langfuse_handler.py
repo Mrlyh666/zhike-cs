@@ -2,11 +2,17 @@
 
 绕开 langfuse-langchain 对 langchain<1.0 API 的依赖，用 SDK v2 的低层
 trace()/span() 直接落观测树。
+
+fail-open 铁律:观测是旁路不是主链——每个回调体都包异常保护,Langfuse
+抖动/空 messages/SDK 异常只 warning,绝不沿回调链炸进 /chat 主链路。
 """
+import logging
 import uuid
 from typing import Any
 
 from langchain_core.callbacks import BaseCallbackHandler
+
+logger = logging.getLogger(__name__)
 
 
 class LangfuseChatCallback(BaseCallbackHandler):
@@ -32,27 +38,36 @@ class LangfuseChatCallback(BaseCallbackHandler):
                        run_id: uuid.UUID, run_name: str | None = None,
                        metadata: dict | None = None, **kwargs):
         """节点级 span:每个图节点(intent/route/gate/agent 等)一条。"""
-        if metadata and metadata.get("langgraph_node"):
-            span = self._trace.span(
-                name=f"node:{metadata['langgraph_node']}",
-                input={"input": str(input_str)[:300]})
-            self._spans[str(run_id)] = span
+        try:
+            if metadata and metadata.get("langgraph_node"):
+                span = self._trace.span(
+                    name=f"node:{metadata['langgraph_node']}",
+                    input={"input": str(input_str)[:300]})
+                self._spans[str(run_id)] = span
+        except Exception as exc:  # noqa: BLE001 —— fail-open,观测异常不进主链
+            logger.warning("Langfuse on_chain_start 失败(旁路忽略): %s", exc)
 
     def on_chain_end(self, output: Any, *, run_id: uuid.UUID, **kwargs):
-        span = self._spans.pop(str(run_id), None)
-        if span:
-            span.update(output={"output": str(output)[:500]})
-            span.end()
+        try:
+            span = self._spans.pop(str(run_id), None)
+            if span:
+                span.update(output={"output": str(output)[:500]})
+                span.end()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Langfuse on_chain_end 失败(旁路忽略): %s", exc)
 
     def on_chat_model_start(self, serialized: dict, messages: list, *,
                             run_id: uuid.UUID, run_name: str | None = None,
                             metadata: dict | None = None, **kwargs):
-        model = serialized.get("invocation_params", {}).get("model_name", "unknown")
-        # generation 类型:仅 GENERATION 观测的 usage 会落到 prompt/completion/total_tokens 列
-        gen = self._trace.generation(
-            name=run_name or "llm", model=model,
-            input={"messages": [str(m) for m in messages[0] if hasattr(m, "content")][:5]})
-        self._spans[str(run_id)] = gen
+        try:
+            model = serialized.get("invocation_params", {}).get("model_name", "unknown")
+            # generation 类型:仅 GENERATION 观测的 usage 会落到 prompt/completion/total_tokens 列
+            gen = self._trace.generation(
+                name=run_name or "llm", model=model,
+                input={"messages": [str(m) for m in messages[0] if hasattr(m, "content")][:5]})
+            self._spans[str(run_id)] = gen
+        except Exception as exc:  # noqa: BLE001 —— 空 messages/SDK 抖动不炸 /chat
+            logger.warning("Langfuse on_chat_model_start 失败(旁路忽略): %s", exc)
 
     @staticmethod
     def _extract_usage(response: Any) -> dict | None:
@@ -73,14 +88,17 @@ class LangfuseChatCallback(BaseCallbackHandler):
         return None
 
     def _close_llm_span(self, run_id: uuid.UUID, response: Any) -> None:
-        span = self._spans.pop(str(run_id), None)
-        if not span:
-            return
-        usage = self._extract_usage(response)
-        if usage:
-            span.update(usage=usage)
-        span.update(output={"tokens": usage or {}})
-        span.end()
+        try:
+            span = self._spans.pop(str(run_id), None)
+            if not span:
+                return
+            usage = self._extract_usage(response)
+            if usage:
+                span.update(usage=usage)
+            span.update(output={"tokens": usage or {}})
+            span.end()
+        except Exception as exc:  # noqa: BLE001 —— on_chat_model_end/on_llm_end 共用,覆盖两条路径
+            logger.warning("Langfuse close llm span 失败(旁路忽略): %s", exc)
 
     def on_chat_model_end(self, response: Any, *, run_id: uuid.UUID, **kwargs):
         self._close_llm_span(run_id, response)
@@ -91,15 +109,21 @@ class LangfuseChatCallback(BaseCallbackHandler):
 
     def on_tool_start(self, serialized: dict, input_str: str, *,
                       run_id: uuid.UUID, run_name: str | None = None, **kwargs):
-        span = self._trace.span(
-            name=run_name or "tool", input={"input": input_str[:200]})
-        self._spans[str(run_id)] = span
+        try:
+            span = self._trace.span(
+                name=run_name or "tool", input={"input": input_str[:200]})
+            self._spans[str(run_id)] = span
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Langfuse on_tool_start 失败(旁路忽略): %s", exc)
 
     def on_tool_end(self, output: str, *, run_id: uuid.UUID, **kwargs):
-        span = self._spans.pop(str(run_id), None)
-        if span:
-            span.update(output={"output": output[:500]})
-            span.end()
+        try:
+            span = self._spans.pop(str(run_id), None)
+            if span:
+                span.update(output={"output": output[:500]})
+                span.end()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Langfuse on_tool_end 失败(旁路忽略): %s", exc)
 
     def set_intent(self, intent: str):
         """intent_node 直接调用，绕开 LangGraph metadata 拷贝问题。"""

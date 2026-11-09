@@ -102,3 +102,154 @@ def test_cost_by_intent_unreachable_empty(monkeypatch):
         raise RuntimeError("down")
     monkeypatch.setattr(obs, "_fetch_traces", _boom)
     assert obs.cost_by_intent() == []
+
+
+# ── 并发归因隔离(contextvars,review P2 修复回归) ─────────────
+
+class _IntentSpy:
+    def __init__(self, name):
+        self.name = name
+        self.intents = []
+
+    def set_intent(self, intent):
+        self.intents.append(intent)
+
+
+async def test_contextvar_isolates_concurrent_requests():
+    """并发两个请求上下文各绑各的 handler,intent 归因不串号。"""
+    import asyncio
+    import contextvars
+    import app.api.observability_api as obs
+
+    async def one(name, intent):
+        spy = _IntentSpy(name)
+        obs.set_current_handler(spy)
+        await asyncio.sleep(0.01)  # 让出控制权,模拟并发交错
+        obs.notify_langfuse_intent(intent)
+        return spy
+
+    ctx_a = contextvars.copy_context()
+    ctx_b = contextvars.copy_context()
+    # 在两个独立 context 里跑,验证读写互不污染
+    def _run_a():
+        return asyncio.run(one("A", "商品咨询"))
+    def _run_b():
+        return asyncio.run(one("B", "物流"))
+
+    import concurrent.futures as cf
+    with cf.ThreadPoolExecutor(2) as pool:
+        ra, rb = list(pool.map(lambda f: f(), [_run_a, _run_b]))
+    assert ra.intents == ["商品咨询"] and rb.intents == ["物流"]
+
+    obs.clear_current_handler()
+
+
+def test_clear_current_handler_stops_notify():
+    """finally 清理后 notify 不再写入任何 handler。"""
+    import app.api.observability_api as obs
+    spy = _IntentSpy("A")
+    obs.set_current_handler(spy)
+    obs.clear_current_handler()
+    obs.notify_langfuse_intent("物流")
+    assert spy.intents == []
+    assert obs._current_handler.get() is None
+
+
+def test_notify_fail_open_logs_not_raises(monkeypatch):
+    """handler.set_intent 抛错 → warning 不炸(裸 except 改为带日志口径)。"""
+    import app.api.observability_api as obs
+
+    class _Boom:
+        def set_intent(self, intent):
+            raise RuntimeError("lf down")
+    obs.set_current_handler(_Boom())
+    obs.notify_langfuse_intent("物流")  # 不 raise 即通过
+    obs.clear_current_handler()
+
+
+# ── 回调体 fail-open 保护(review P2:Langfuse 抖动不炸 /chat) ──
+
+class _TraceBoom:
+    """span/generation/update/end 全抛异常的桩 trace(模拟 Langfuse 抖动)。"""
+
+    def span(self, **kw):
+        raise RuntimeError("lf down")
+
+    def generation(self, **kw):
+        raise RuntimeError("lf down")
+
+    def update(self, **kw):
+        raise RuntimeError("lf down")
+
+    def end(self):
+        raise RuntimeError("lf down")
+
+
+def _make_cb(monkeypatch):
+    """真 LangfuseChatCallback,Langfuse SDK 用抖动桩替换。"""
+    import langfuse
+    from app.observability.langfuse_handler import LangfuseChatCallback
+
+    class _LFBoom:
+        def trace(self, **kw):
+            return _TraceBoom()
+    monkeypatch.setattr(langfuse, "Langfuse", lambda **kw: _LFBoom())
+    return LangfuseChatCallback(public_key="pk", secret_key="sk", host="http://x")
+
+
+def test_callback_fail_open_all_hooks(monkeypatch):
+    """全部回调钩子在 SDK 抖动/空 messages 下不 raise(只 warning)。"""
+    import uuid
+    cb = _make_cb(monkeypatch)
+    rid = uuid.uuid4()
+    cb.on_chain_start({}, "hello", run_id=rid, metadata={"langgraph_node": "intent"})
+    cb.on_chain_end({}, run_id=rid)
+    cb.on_chat_model_start({}, [], run_id=rid)  # 空 messages:曾直接 messages[0] 炸
+    cb.on_chat_model_end(None, run_id=rid)
+    cb.on_llm_end(None, run_id=rid)
+    cb.on_tool_start({}, "args", run_id=rid, run_name="query_order")
+    cb.on_tool_end("ok", run_id=rid)
+
+
+def test_callback_normal_path_still_works(monkeypatch):
+    """SDK 正常时回调照常记录(保护不改变正常行为)。"""
+    import uuid
+    import langfuse
+    from app.observability.langfuse_handler import LangfuseChatCallback
+
+    spans_created, ended = [], []
+
+    class _Span:
+        def update(self, **kw):
+            pass
+
+        def end(self):
+            ended.append(True)
+
+    class _Trace:
+        def span(self, **kw):
+            spans_created.append(kw.get("name"))
+            return _Span()
+
+        def generation(self, **kw):
+            spans_created.append(kw.get("name"))
+            return _Span()
+
+        def update(self, **kw):
+            pass
+
+    class _LF:
+        def trace(self, **kw):
+            return _Trace()
+    monkeypatch.setattr(langfuse, "Langfuse", lambda **kw: _LF())
+    cb = LangfuseChatCallback(public_key="pk", secret_key="sk", host="http://x")
+    rid = uuid.uuid4()
+    rid_llm = uuid.uuid4()  # 真实链路 chain 与 chat_model 的 run_id 各自独立
+    cb.on_chain_start({}, "q", run_id=rid, metadata={"langgraph_node": "intent"})
+    cb.on_chain_end({}, run_id=rid)
+    msg = type("M", (), {"content": "hi"})()  # messages 形如 list[list[BaseMessage]]
+    cb.on_chat_model_start({"invocation_params": {"model_name": "m"}}, [[msg]],
+                           run_id=rid_llm, run_name="llm")
+    cb.on_chat_model_end(None, run_id=rid_llm)
+    assert "node:intent" in spans_created and "llm" in spans_created
+    assert len(ended) == 2

@@ -3,6 +3,7 @@
 fail-open 铁律(spec §4):未配置/构造失败/不可达 → None/[] + warning,
 对话与页面照常,观测是旁路不是主链。
 """
+import contextvars
 import logging
 from typing import Any
 
@@ -20,22 +21,30 @@ def _CallbackHandler(**kw):  # 测试 patch 点;默认代理自定义 trace/span
     return LangfuseChatCallback(**kw)
 
 
-_current_handler: Any = None  # 当前请求的 handler 句柄(intent 归因用)
+# 当前请求的 handler 句柄(intent 归因用)。ContextVar 按请求上下文隔离:
+# 并发 chat 各请求读写各自副本,不会互相覆盖串号(模块级全局会串)。
+_current_handler: contextvars.ContextVar[Any] = contextvars.ContextVar(
+    "lf_current_handler", default=None)
 
 
 def set_current_handler(h: Any) -> None:
-    """chat 流式入口在请求开始时绑定当前 handler。"""
-    global _current_handler
-    _current_handler = h
+    """chat 流式入口在请求开始时绑定当前 handler(仅本请求上下文可见)。"""
+    _current_handler.set(h)
+
+
+def clear_current_handler() -> None:
+    """请求结束(finally)清理,防残留句柄影响后续复用上下文的请求。"""
+    _current_handler.set(None)
 
 
 def notify_langfuse_intent(intent: str) -> None:
     """intent_node 完成后通知 handler(fail-open,观测是旁路)。"""
-    if _current_handler is not None:
+    handler = _current_handler.get()
+    if handler is not None:
         try:
-            _current_handler.set_intent(intent)
-        except Exception:
-            pass
+            handler.set_intent(intent)
+        except Exception as exc:  # noqa: BLE001 —— 与本文件其他 fail-open 分支同口径
+            logger.warning("Langfuse intent 归因失败(对话照常): %s", exc)
 
 
 def make_langfuse_handler(metadata: dict | None = None):
