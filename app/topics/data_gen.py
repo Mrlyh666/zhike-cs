@@ -39,7 +39,7 @@ def _build_prompt(label: str, n: int) -> str:
         f'  {{"question": "这件大衣怎么申请保修,买了一个月就开线了", "true_labels": ["质量问题", "保修维修"]}}'
     )
     return (
-        f"你是电商客服问题模拟器。请为「{label}」类目生成 {n} 条模拟用户问题。\n\n"
+        f"你是电商客服问题模拟器。请为「{label}」类目一次性生成 {n} 条模拟用户问题(尽量不同)。\n\n"
         f"## 术语表(17 类,顺序即标签映射)\n{taxonomy_text}\n\n"
         f"## 近邻边界规则\n{BOUNDARY_RULES}\n\n"
         f"## 当前类目「{label}」\n{entry['description']}\n\n"
@@ -47,9 +47,9 @@ def _build_prompt(label: str, n: int) -> str:
         f"1. 主标签必须是「{label}」,但涉及多诉求时可加其他标签(如买大了想退 → 尺码+退换货);字面提到几个诉求打几个标签,一个不多一个不少,不要推测用户未表达的诉求\n"
         f"2. 口语化、自然,像真实用户;长度 10~40 字\n"
         f"3. 不要编造具体金额/订单号/手机号\n"
-        f"4. 只输出 JSON 数组(不要 markdown 代码块),每个元素:\n"
+        f"4. 只输出 JSON 数组(不要 markdown 代码块,不要任何额外文字),共 {n} 个元素,每个元素:\n"
         f"   {{\"question\": \"...\", \"true_labels\": [\"{label}\", ...]}}\n\n"
-        f"## 示例\n[\n{few_shot}\n]"
+        f"## 示例(结构参照,内容勿抄)\n[\n{few_shot}\n]"
     )
 
 
@@ -86,30 +86,40 @@ def _parse_llm_response(content: str, target_label: str) -> list[dict]:
     return results
 
 
+def _gen_serial_one(llm, label: str, n: int) -> list[dict]:
+    """串行单元:一次 prompt 出 n 条,同步 invoke + 失败重试一次。
+
+    用同步 llm.invoke(非 ainvoke):走 requests 同步阻塞,无 asyncio.wait_for
+    超时取消时底层 httpx 连接不响应 cancel 卡死整个 event loop 的问题(这是
+    ainvoke 批量造数据反复挂起的根因)。requests 默认 60s 超时保护。
+    """
+    prompt = _build_prompt(label, n)
+    for _ in range(2):
+        try:
+            resp = llm.invoke(prompt)
+            content = resp.content if hasattr(resp, "content") else str(resp)
+            parsed = _parse_llm_response(content, label)
+            if parsed:
+                return parsed[:n]
+        except Exception:  # noqa: BLE001 —— 单批超时/失败跳过,不影响其他批
+            continue
+    return []
+
+
 def generate_questions(per_class: int = 40, classes: list[str] | None = None) -> list[dict]:
-    """照术语表批量造模拟问题,每类 per_class 条。classes=None 时全 17 类。"""
+    """照术语表批量造模拟问题,每类 per_class 条,分 10 条小批串行。classes=None 全 17 类。
+
+    串行(非并发):端点只支持低并发且 asyncio.gather 超时会卡死,小批串行最稳。
+    单条实测 2.5s,小批 prompt 约 5-8s,340 条约 5 分钟。
+    """
     llm = get_llm()
     target_classes = classes if classes is not None else LABELS
     all_rows: list[dict] = []
-
+    batch_size = 5  # 5 条实测 31s,留足 60s 请求超时余量(10 条批会撞超时)
     for label in target_classes:
-        collected: list[dict] = []
-        remaining = per_class
-        while remaining > 0 and len(collected) < per_class:
-            batch = min(5, remaining)
-            prompt = _build_prompt(label, batch)
-            try:
-                resp = asyncio.run(llm.ainvoke(prompt))
-                content = resp.content if hasattr(resp, "content") else str(resp)
-            except Exception:
-                break
-            parsed = _parse_llm_response(content, label)
-            if not parsed:
-                break
-            collected.extend(parsed)
-            remaining = per_class - len(collected)
-
-        all_rows.extend(collected)
+        for start in range(0, per_class, batch_size):
+            n = min(batch_size, per_class - start)
+            all_rows.extend(_gen_serial_one(llm, label, n))
     return all_rows
 
 

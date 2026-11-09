@@ -32,4 +32,9 @@ Thumbs.db
 data/checkpoints.db*
 req_*.json
 resp_*.txt
+# Ch10 分类器:训练产物与基础模型/数据文件不入库(CSV 可由 seed_demo_data.py 重新生成)
 data/ch10/model/
+data/ch10/roberta-base/
+data/ch10/*.csv
+data/ch10/train_log.txt
+data/ch10/eval_report.json
