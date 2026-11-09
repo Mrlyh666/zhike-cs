@@ -38,6 +38,19 @@
   .topnav .menu { display: none; position: absolute; top: 100%; left: 0; background: #fffaf0; border: 2px solid #b98d54; border-radius: 8px; min-width: 110px; z-index: 9; padding: 4px; }
   .topnav .dropdown:hover .menu { display: block; }
   .topnav .menu a { display: block; font-size: 13px; padding: 5px 10px; }
+  /* ── 数据飞轮说明折叠条 ── */
+  details.flywheel-note { background: #fffaf0; border: 2px solid #b98d54; border-radius: 10px; padding: 10px 14px; margin-bottom: 14px; font-size: 13px; }
+  details.flywheel-note summary { cursor: pointer; color: #8a5a10; font-weight: 700; }
+  details.flywheel-note .grid3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin-top: 10px; }
+  details.flywheel-note .src-card { background: #f5eeda; border: 1px solid #d9a86a; border-radius: 8px; padding: 8px 10px; line-height: 1.7; }
+  details.flywheel-note .src-card b { color: #4e3421; }
+  details.flywheel-note .flow { margin-top: 10px; color: #7a5a10; }
+  /* ── 召回快照分数分档 ── */
+  .chunks .score-chip { display: inline-block; padding: 0 6px; border-radius: 6px; font-weight: 700; margin-right: 4px; }
+  .score-hi { background: #e4efd8; color: #4c6e2f; }
+  .score-mid { background: #f3dd9a; color: #7a5a10; }
+  .score-lo { background: #f7dcd6; color: #a13327; }
+  .score-note { font-size: 12px; color: #8a6a3c; margin-top: 6px; line-height: 1.6; }
 </style>
 </head>
 <body>
@@ -58,6 +71,20 @@
   </div>
 </nav>
 <h1>🗂 飞轮待审队列</h1>
+<details class="flywheel-note">
+  <summary>什么会进入数据飞轮？(点开说明)</summary>
+  <div class="grid3">
+    <div class="src-card"><b>🔍 检索低置信度(retrieval_low_conf)</b><br>
+      回答生成时,证据置信度(检索分数与引用合成)低于阈值 <b>0.40</b> → 回答被拦截转人工,该问题落池。<br>
+      <span style="color:#8a6a3c"> meaning:知识库没能给出有把握的依据。</span></div>
+    <div class="src-card"><b>👎 用户点踩(user_feedback)</b><br>
+      对话结束后用户点踩、提交低分问卷 → 问题与上下文落池。<br>
+      <span style="color:#8a6a3c">含义:答案给了但用户不满意,答案质量或知识本身可能有问题。</span></div>
+    <div class="src-card"><b>🤖 自检(self_check)</b><br>
+      系统自检链路发现的可疑回答落池(默认来源)。</div>
+  </div>
+  <div class="flow">落池后的流程:标准化 + AI 建议答案 → 相同问题归并(计出现次数) → <b>人工核准</b>(本页操作) → 通过后单条双写回知识库(MySQL + Milvus),下一个同类问题即可带引用答对。</div>
+</details>
 <div id="list"><div class="empty">加载中…</div></div>
 
 <div id="mask"></div>
@@ -86,6 +113,16 @@ async function load() {
 
 function esc(s) { return String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
 
+// 召回快照分数分档:>=0.8 绿(知识库有相关内容) / >=0.55 黄(擦边) / <0.55 红(真缺)
+function scoreClass(v) {
+  const s = Number(v) || 0;
+  return s >= 0.8 ? "score-hi" : (s >= 0.55 ? "score-mid" : "score-lo");
+}
+function scoreLabel(c) {
+  if (c.score_is_rrf) return "混合检索排序分(与相似度不同尺度,仅供比较排序)";
+  return "相似度分(0~1,越接近 1 越相似;0.55 为入库检索门槛)";
+}
+
 async function showDetail(id) {
   const resp = await fetch(`/api/review/queue/${id}`);
   if (!resp.ok) { alert("详情拉取失败"); return; }
@@ -93,14 +130,15 @@ async function showDetail(id) {
   const srcs = (d.sources || []).map(s =>
     `<div class="src"><div>${esc(s.raw_question)} <span class="tag">[${esc(s.source)}]</span></div>` +
     (s.retrieved_chunks ? `<div class="chunks">召回快照:` + s.retrieved_chunks.map(c =>
-      `<div>score=${c.score} · ${esc(c.content)}</div>`).join("") + `</div>`
+      `<div><span class="score-chip ${scoreClass(c.score)}">${Number(c.score).toFixed(3)}</span>${esc(c.content)}</div>`).join("") +
+      `<div class="score-note">分数含义:${esc(scoreLabel(s.retrieved_chunks[0] || {}))}。分档:≥0.8 绿=知识库已有相关内容,缺口多在答案话术;0.55~0.8 黄=擦边命中;<0.55 红=知识库真缺这块,该补内容本身。</div></div>`
       : `<div class="tag">该轮未走检索,无召回快照</div>`) + `</div>`).join("");
 
   const box = document.getElementById("detail");
   box.innerHTML =
     `<h2 style="margin:0 0 8px">${esc(d.normalized_question)} <span class="badge ${d.review_status}">${d.review_status}</span></h2>` +
     `<div style="color:#8a5a10;margin-bottom:10px">出现 ${d.occurrence_count} 次 · 示例答案:${esc(d.ai_suggested_answer || "(无)")}</div>` +
-    `<h3 style="font-size:14px">归并进来的用户原话</h3>${srcs}` +
+    `<h3 style="font-size:14px">归并进来的用户原话 <span style="font-weight:400;color:#8a6a3c;font-size:12px">(看召回分数定补什么:分数高→补答案话术;分数低→补知识内容本身)</span></h3>${srcs}` +
     (d.review_status === "待审"
       ? `<div style="margin-top:10px"><b>核准答案</b>(通过后写入知识库):` +
         `<textarea id="appr">${esc(d.ai_suggested_answer || "")}</textarea>` +
