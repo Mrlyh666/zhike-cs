@@ -155,9 +155,11 @@ _recent_cache: dict = {"ts": 0.0, "data": {"traces": [], "by_day": []}}
 
 
 def _recent_activity() -> dict:
-    """最近 50 条 trace + 按天聚合;只读 trace 对象本身(usage 缺失记 0,不回退
-    observations——本端点为"活动概览",与 cost-by-intent 的精确聚合互补)。
-    Langfuse 不可达 → {traces: [], by_day: []}(fail-open)。
+    """最近 50 条 trace + 按天聚合,token 取精确值。
+
+    usage 缺失时按 trace_id 回退拉 GENERATION observations 聚合(与
+    cost-by-intent 同模式;N+1 由 60s 端点缓存兜住,最近对话需要精确
+    token 才有解读价值)。Langfuse 不可达 → {traces: [], by_day: []}。
     """
     try:
         traces = _fetch_traces()
@@ -165,11 +167,20 @@ def _recent_activity() -> dict:
         logger.warning("recent-activity 拉取失败: %s", exc)
         return {"traces": [], "by_day": []}
     items, by_day = [], {}
+    lf = None
     for t in traces[:50]:
         meta = getattr(t, "metadata", None) or {}
         intent = meta.get("intent") if isinstance(meta, dict) else None
         usage = getattr(t, "usage", None) or {}
         tokens = usage.get("total", 0) if isinstance(usage, dict) else 0
+        if not tokens:  # 精确回退:从 GENERATION observations 聚合
+            try:
+                if lf is None:
+                    lf = _langfuse_client()
+                for o in lf.get_observations(trace_id=getattr(t, "id", None)).data:
+                    tokens += getattr(o, "totalTokens", 0) or 0
+            except Exception as exc:  # noqa: BLE001 —— 单条失败不影响整体
+                logger.warning("observations 拉取失败 trace=%s: %s", getattr(t, "id", "?"), exc)
         ts = getattr(t, "timestamp", None)
         ts_str = ts.isoformat() if ts is not None and hasattr(ts, "isoformat") else str(ts or "")
         day = ts_str[:10] or "未知"

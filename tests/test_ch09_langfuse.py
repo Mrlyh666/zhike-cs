@@ -132,15 +132,39 @@ def test_recent_activity_groups_by_day(monkeypatch):
 
 
 def test_recent_activity_no_intent_no_usage(monkeypatch):
-    """无 intent 元数据 → "未标注";usage 缺失 → tokens 记 0(不 N+1)。"""
+    """无 intent 元数据 → "未标注";usage 缺失 → 回退 observations 聚合精确 token。"""
     from types import SimpleNamespace
     from datetime import datetime
     import app.api.observability_api as obs
     fake = [SimpleNamespace(id="t9", timestamp=datetime.fromisoformat("2026-11-10T08:00:00"),
                             metadata=None, usage=None)]
     monkeypatch.setattr(obs, "_fetch_traces", lambda: fake)
+
+    class _FakeLF:
+        def get_observations(self, trace_id=None):
+            from types import SimpleNamespace as NS
+            return SimpleNamespace(data=[NS(totalTokens=120), NS(totalTokens=30)])
+    monkeypatch.setattr(obs, "_langfuse_client", lambda: _FakeLF())
     d = obs._recent_activity()
     assert d["traces"][0]["intent"] == "未标注"
+    assert d["traces"][0]["total_tokens"] == 150  # 120+30 精确回退
+    assert d["by_day"][0]["tokens"] == 150
+
+
+def test_recent_activity_fallback_error_zero(monkeypatch):
+    """observations 回退失败 → tokens 记 0,单条失败不影响整体。"""
+    from types import SimpleNamespace
+    from datetime import datetime
+    import app.api.observability_api as obs
+    fake = [SimpleNamespace(id="t9", timestamp=datetime.fromisoformat("2026-11-10T08:00:00"),
+                            metadata={"intent": "物流"}, usage=None)]
+    monkeypatch.setattr(obs, "_fetch_traces", lambda: fake)
+
+    class _BoomLF:
+        def get_observations(self, trace_id=None):
+            raise RuntimeError("down")
+    monkeypatch.setattr(obs, "_langfuse_client", lambda: _BoomLF())
+    d = obs._recent_activity()
     assert d["traces"][0]["total_tokens"] == 0
     assert d["by_day"][0]["tokens"] == 0
 
