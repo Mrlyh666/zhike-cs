@@ -18,6 +18,7 @@
 | Ch08 | 即插即用工具系统：统一注册中心（内置+MCP 动态发现）+ JSON Schema 校验拦截回灌 + 写权限把门（interrupt 确认流）+ 统一执行引擎（超时/分诊重试/净化/审计 fail-open）+ 两个自建 MCP Server（物流/售后, Streamable HTTP）+ LangGraph interrupt 建单确认 | `docs/ch08-spec.md` |
 | Ch09 | Langfuse 可观测性与数据飞轮：全链路 trace（fail-open）+ 按意图 token 花销 + 置信度闸升级（evidence_confidence 三信号、评估集校准）+ 三入口落池（召回快照 Top5×200）+ 标准化/LLM 查重 → review_queue 待审 → 人工审核写回知识库 + eval_runs 评估趋势 + /review 与 /observability 后台页 | `docs/ch09-spec.md` |
 | Ch09a | CSAT 满意度调查（姊妹功能）：👍/👎 接后端状态机 + csat_pending 临时态 + 独立调查表 + 追询问卷 | `docs/ch09a-csat-spec.md` |
+| Ch10 | 主题分类器：RoBERTa-wwm-ext 全参微调 17 类多标签（确定性 seed 数据 17 类×10 条 + 样本级迭代分层 80/10/10）+ 阈值校准（sigmoid 0.2 扫描定优）+ 旁路批量归类落 topic_classifications（fail-open）+ `/topics` 分布页 + `/acceptance` 验收三页（评测详情/数据产物/错例复核） | `docs/ch10-spec.md` |
 
 ## 快速开始
 
@@ -50,6 +51,7 @@ python -m mcp_servers.aftersales_server &
 - **Ch06**：缺订单号退款 → 聊天流弹出订单卡片（点选自动回填）→ Agent 输出后挂「申请退款」按钮 → 弹表单（原因固定类目下拉自选）→ 提交后回工单号
 - **Ch07**：聊天页左侧多会话侧栏（点切换 / 新建 / 历史回载）
 - **Ch08**：建单预览卡片（工单类型 + 问题描述 + 确认提交 / 取消按钮）；MCP 工具挂载后工具徽章可见
+- **Ch10**：`/topics` 主题分布页（17 类条形 + 归类触发 + 点击下钻类目问题）；`/acceptance` 验收三页（评测详情含 F1 表与训练曲线 / 数据产物含 split 概览与样例 / 错例复核含逐样本判定）
 
 ### CLI 快速验证
 
@@ -104,15 +106,25 @@ curl -X POST http://localhost:8000/api/csat/survey \
   -H "Content-Type: application/json" \
   -d '{"ticket_id":1,"score":3,"comment":"回复不够详细"}'
 
+# 主题分类器（Ch10）：造数据 → 训练 → 评测 → 旁路批量归类
+python -m app.topics.seed_demo_data        # 确定性数据集 170 条(17 类×10,可复现)
+python -m app.topics.train                 # CPU 全参微调(需 requirements-ch10.txt 的训练依赖)
+python -m app.topics.evaluate --threshold 0.2   # 测试集 F1 报告(阈值扫描定优)
+# 浏览器: /topics 主题分布 → 点「归类一批」把问题池低置信度问题归类落表
+#         /acceptance/eval 评测详情 · /acceptance/data 数据产物 · /acceptance/errors 错例复核
+# 后台总览: /admin 五模块卡片(知识库/飞轮/观测/主题分类器/评估趋势)
+
 ## 测试
 
 ```bash
-# 全量测试（335 passed + 1 skipped，不需要真实模型端点，全用桩）
+# 全量测试（409 passed + 1 skipped，不需要真实模型端点，全用桩）
 pytest
 
 # 意图/指代消解评估（需要 .env 配好真实可用端点）
 python evals/run_ch06_eval.py
 ```
+
+> Ch10 训练依赖单独装：`pip install -r requirements-ch10.txt`（transformers/accelerate/torch CPU 等，不进主 requirements）。
 
 ## 架构边界
 
@@ -122,12 +134,14 @@ python evals/run_ch06_eval.py
 - `app/knowledge/` 检索器（hybrid_search / embedding / reranker / chunking / builder / dig）
 - `app/tools/` 工具系统（registry 注册中心 / executor 执行引擎 / validate 参数校验；内置 query_order / query_product / query_faq + create_ticket，物流/售后经 MCP 动态接入）
 - `app/api/chat.py`：`/chat`（SSE 图管线）、`/tickets`、`/extract`、`/api/tools`（工具清单查看）、`/api/tools/refresh`（MCP 重发现）
+- `app/topics/`：Ch10 六件套（taxonomy 17 类类目表 / seed_demo_data 确定性数据集 / labeling 预标 / train 微调 / evaluate 评测 / service fail-open 推理）；`app/api/topics_api.py` 旁路归类 + 验收三端点
+- 后台页族：`/admin` 总览 + `/kb` 知识库 + `/review` 飞轮审核 + `/observability` 观测成本 + `/topics`、`/acceptance/*` 分类器验收——统一吸顶导航（纯静态单文件，无构建工具）
 - Milvus：`docker-compose.milvus.yml`（standalone + embedded etcd + GHCR minio）
 - MySQL 权威源 + Milvus 双写，双写顺序：MySQL pending → embed → Milvus upsert → 回填 done
 
 ## 文档索引
 
-- 需求/规格/计划：`docs/ch0X-{requirements,spec,plan}.md`（X=01–08）
-- 开发日志：`dev-notes/ch0X.md`（X=01–08）
+- 需求/规格/计划：`docs/ch0X-{requirements,spec,plan}.md`（X=01–10）
+- 开发日志：`dev-notes/ch0X.md`（X=01–10）
 - 验收报告：`evals/reports/ch0X_acceptance.md`（X=05、06）
 - 项目指令：`AGENTS.md`（给 AI 协作者的项目规则）
