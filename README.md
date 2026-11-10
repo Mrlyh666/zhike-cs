@@ -110,15 +110,77 @@ mewhelp/
 
 ## 快速开始
 
+> 按 4 步走，5 分钟内跑起来。只有第 2 步需要你动脑子（填模型配置），其余都是复制粘贴。
+
+### 第 0 步 · 前置条件
+
+- **Python 3.12+**（`python --version` 确认）
+- **一个 OpenAI 协议的模型端点**：阿里云 MaaS / vLLM 自部署均可，只要 `base_url + api_key + 模型名`
+- **MySQL 8.x 一个空库**（本地 Docker 或局域网机器均可，库名如 `mewhelp`；首次启动自动建表）
+- 可选：Milvus（语义检索要用）、Langfuse（观测要用）——没有也能启动，对应功能自动降级
+
+### 第 1 步 · 安装依赖
+
 ```bash
+git clone https://atomgit.com/2601_95863559/mewhelp.git
+cd mewhelp
 pip install -r requirements.txt
-cp .env.example .env  # 填入模型端点配置
+# 可选:要训练/评测主题分类器(Ch10)再装训练依赖
+pip install -r requirements-ch10.txt
+```
+
+### 第 2 步 · 配置 `.env`（唯一需要动脑的一步）
+
+```bash
+cp .env.example .env
+```
+
+打开 `.env`，**必填**这三项（模型端点换一家只改这里，代码不动）：
+
+```ini
+BASE_URL=https://xxx/v1        # 模型端点地址
+MODEL_NAME=你部署里实际存在的模型名   # 名字不对会报 Model not exist(不是密钥问题)
+API_KEY=sk-xxx                 # 对应密钥
+```
+
+**数据库**（默认本地，改成你的）：
+
+```ini
+DB_URL=mysql+pymysql://root:密码@localhost:3306/mewhelp?charset=utf8mb4
+```
+
+**可选功能**（不填则自动降级，不影响启动）：
+
+| 配置项 | 用途 | 不配会怎样 |
+|---|---|---|
+| `MILVUS_URI` | 向量语义检索 | FAQ 退化为数据库 LIKE 查询 |
+| `SILICONFLOW_API_KEY` | BGE-M3 嵌入 | 同上 |
+| `LANGFUSE_PUBLIC_KEY` 等 | 观测 trace | 观测静默关闭,对话照常 |
+| `MCP_LOGISTICS_URL` 等 | MCP 工具 | 只用内置工具 |
+
+### 第 3 步 · 启动
+
+```bash
 uvicorn app.main:app --port 8000 --reload
 ```
 
-浏览器打开 `http://localhost:8000`——星露谷风聊天页。
+首次启动会**自动建全部表**（create_all），无需手动执行 SQL。
 
-### MCP Server（Ch08，验收 2/3 需要）
+### 第 4 步 · 验证
+
+浏览器逐个打开：
+
+| 地址 | 应该看到 |
+|---|---|
+| `http://localhost:8000` | 星露谷风聊天页——发一句"你好"，流式回复带引用角标 |
+| `http://localhost:8000/admin` | 后台总览——五模块卡片(不可达的模块显示 —,属正常降级) |
+| `http://localhost:8000/kb` | 知识库运维台——录入一段 md 建库后再聊天,回复会带引用 |
+
+聊天页试一句业务问题（如"冻干鸡肉粒 1001 能退吗"）触发工具调用；更多命令行验证见下面的 CLI 快速验证。
+
+### 进阶 · 可选组件
+
+#### MCP Server（Ch08，验收 2/3 需要）
 
 ```bash
 # 物流 Server（端口 8901）
@@ -128,6 +190,16 @@ python -m mcp_servers.aftersales_server &
 ```
 
 `.env` 里 `MCP_LOGISTICS_URL` / `MCP_AFTERSALES_URL` 指向这两个端口；留空则客服系统自动跳过 MCP，只用内置工具。
+
+#### 常见问题
+
+| 现象 | 原因与解法 |
+|---|---|
+| 报 `Model not exist` | `MODEL_NAME` 与部署里实际模型名不一致——不是密钥问题，改名字 |
+| 聊天无回复且无报错 | 模型端点不通，`curl $BASE_URL/models` 先验证连通 |
+| FAQ 检索不到 | Milvus/嵌入未配置（降级 LIKE），或知识库还没建——去 `/kb` 录入材料建库 |
+| 测试报连接数据库失败 | 测试走内存 sqlite 不碰真实库；确认用的是 `pytest` 而非手动跑脚本 |
+| Windows 下 curl 发中文报 body parse 错 | Git Bash 的 argv 编码问题——把中文写成文件用 `curl -d @file` |
 
 ### 前端功能亮点
 
