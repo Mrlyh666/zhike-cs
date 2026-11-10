@@ -10,10 +10,21 @@
   table { border-collapse: collapse; width: 100%; background: #fffaf0; border: 2px solid #b98d54; border-radius: 10px; overflow: hidden; }
   th, td { padding: 8px 12px; text-align: left; border-bottom: 1px solid #e8d5b0; font-size: 14px; }
   th { background: #f0e2c4; }
-  .bar { background: #d9a86a; height: 14px; border-radius: 7px; min-width: 2px; }
+  .bar-wrap { background: #eadfc4; border-radius: 7px; height: 14px; width: 100%; max-width: 260px; overflow: hidden; }
+  .bar { background: linear-gradient(90deg, #d9a86a, #b98d54); height: 100%; min-width: 2px; }
   .empty { text-align: center; color: #8a6a3c; padding: 24px; }
   a.back { color: #8a5a10; }
   .lf { background: #6e9652; color: #fff; padding: 6px 14px; border-radius: 6px; text-decoration: none; }
+  /* ── 汇总卡(与 admin 首页同款语言) ── */
+  .summary { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 6px; }
+  .sum-card { background: #fffaf0; border: 2px solid #b98d54; border-radius: 10px; padding: 10px 18px; text-align: center; min-width: 140px; }
+  .sum-card .n { font-size: 24px; font-weight: 700; color: #8a5a10; font-variant-numeric: tabular-nums; }
+  .sum-card .t { font-size: 12px; color: #8a6a3c; }
+  .last-updated { color: #8a6a3c; font-size: 12px; margin-bottom: 4px; }
+  /* 指标升降着色 */
+  .delta-up { color: #4c6e2f; font-weight: 700; }
+  .delta-down { color: #a13327; font-weight: 700; }
+  .delta-flat { color: #8a6a3c; }
   /* ── 统一导航栏(各后台页复制同一份,当前页标 active) ── */
   .topnav { position: sticky; top: 0; z-index: 99; display: flex; align-items: center; gap: 4px; background: #fffaf0; border: 2px solid #b98d54; border-radius: 10px; padding: 8px 14px; margin-bottom: 18px; flex-wrap: wrap; }
   .topnav .brand { font-weight: 700; margin-right: 12px; }
@@ -45,6 +56,8 @@
 </nav>
 <h1>📊 观测与成本
   <a class="lf" href="http://localhost:3000" target="_blank">🔍 打开 Langfuse 完整链路</a></h1>
+<div class="summary" id="summary"><div class="sum-card"><div class="n">…</div><div class="t">加载中</div></div></div>
+<div class="last-updated" id="last-updated"></div>
 
 <h2>Token 花销 · 按意图(哪类问题最烧钱)</h2>
 <div id="cost"><div class="empty">加载中…</div></div>
@@ -54,6 +67,7 @@
 
 <script>
 function esc(s) { return String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function fmtInt(v) { return (typeof v === "number") ? v.toLocaleString("zh-CN") : String(v ?? "-"); }
 
 async function fetchJson(url, ms = 20000) {
   const ctl = new AbortController();
@@ -62,17 +76,29 @@ async function fetchJson(url, ms = 20000) {
   finally { clearTimeout(timer); }
 }
 
+const METRIC_DESC = {
+  recall_at_k: "recall@k:前 k 条检索结果里命中相关文档的问题占比(越高越好)",
+  recall: "recall:检索命中相关文档的问题占比(越高越好)",
+  mrr: "mrr:首个相关文档排名倒数的均值(1=永远排第一,越高越好)",
+  faithfulness: "faithfulness:答案与引用证据的一致性(0~1,越接近 1 越不编造)",
+};
+
 async function loadCost() {
   const box = document.getElementById("cost");
   try {
     const rows = await fetchJson("/api/observability/cost-by-intent");
-    if (!rows.length) { box.innerHTML = `<div class="empty">暂无 Langfuse 数据(未配置密钥或还没有请求)</div>`; return; }
+    if (!rows.length) { box.innerHTML = `<div class="empty">暂无 Langfuse 数据(未配置密钥或还没有请求)</div>`; return rows; }
     const max = Math.max(...rows.map(r => r.total_tokens), 1);
-    box.innerHTML = `<table><tr><th>意图</th><th>请求数</th><th>总 token</th><th>占比</th></tr>` +
-      rows.map(r => `<tr><td>${esc(r.intent)}</td><td>${r.req_count}</td><td>${r.total_tokens}</td>` +
-        `<td><div class="bar" style="width:${Math.round(r.total_tokens / max * 100) * 3}px"></div></td></tr>`).join("") +
+    box.innerHTML = `<table><tr><th>意图</th><th>请求数</th><th>总 token</th><th>平均 token/请求</th><th>占总花销</th></tr>` +
+      rows.map(r => {
+        const avg = r.req_count ? Math.round(r.total_tokens / r.req_count) : 0;
+        return `<tr><td>${esc(r.intent)}</td><td>${fmtInt(r.req_count)}</td><td>${fmtInt(r.total_tokens)}</td>` +
+          `<td>${fmtInt(avg)}</td>` +
+          `<td><div class="bar-wrap"><div class="bar" style="width:${Math.round(r.total_tokens / max * 100)}%"></div></div></td></tr>`;
+      }).join("") +
       `</table>`;
-  } catch (e) { box.innerHTML = `<div class="empty">拉取失败:${esc(e.message)}</div>`; }
+    return rows;
+  } catch (e) { box.innerHTML = `<div class="empty">拉取失败:${esc(e.message)}</div>`; return []; }
 }
 
 async function loadTrend() {
@@ -81,26 +107,62 @@ async function loadTrend() {
     const rows = await fetchJson("/api/eval/trend");
     if (rows.length < 2) {
       box.innerHTML = `<div class="empty">评估不足两轮,暂无趋势(跑两轮 make eval 或等定时任务)</div>`;
-      return;
+      return rows;
     }
     const keys = Object.keys(rows[rows.length - 1].metrics);
     const first = rows[0], last = rows[rows.length - 1];
     const diff = keys.map(k => {
       const delta = (last.metrics[k] ?? 0) - (first.metrics[k] ?? 0);
+      const cls = delta > 0 ? "delta-up" : (delta < 0 ? "delta-down" : "delta-flat");
       const arrow = delta > 0 ? "📈" : (delta < 0 ? "📉" : "➖");
-      return `<td>${last.metrics[k] ?? "-"} ${arrow} ${(delta >= 0 ? "+" : "") + delta.toFixed(4)}</td>`;
+      return `<td>${last.metrics[k] ?? "-"} <span class="${cls}">${arrow} ${(delta >= 0 ? "+" : "") + delta.toFixed(4)}</span></td>`;
     }).join("");
+    const heads = keys.map(k => `<th title="${esc(METRIC_DESC[k] || "")}">${esc(k)} ⍰</th>`).join("");
     box.innerHTML =
-      `<table><tr><th>轮次</th><th>时间</th><th>触发</th><th>条数</th>${keys.map(k => `<th>${esc(k)}</th>`).join("")}</tr>` +
+      `<table><tr><th>轮次</th><th>时间</th><th>触发</th><th>条数</th>${heads}</tr>` +
       rows.map(r => `<tr><td>#${r.id}</td><td>${esc(r.created_at)}</td><td>${esc(r.triggered_by)}</td>` +
         `<td>${r.dataset_size}</td>` +
         keys.map(k => `<td>${r.metrics[k] ?? "-"}</td>`).join("") + `</tr>`).join("") +
-      `<tr><td colspan="4"><b>趋势对比(首→末)</b></td>${diff}</tr></table>`;
-  } catch (e) { box.innerHTML = `<div class="empty">拉取失败:${esc(e.message)}</div>`; }
+      `<tr><td colspan="4"><b>趋势对比(首→末,绿升红降)</b></td>${diff}</tr></table>`;
+    return rows;
+  } catch (e) { box.innerHTML = `<div class="empty">拉取失败:${esc(e.message)}</div>`; return []; }
 }
 
-loadCost();
-loadTrend();
+// 汇总卡:从两个端点的返回数据聚合(意图数/累计 tokens/最烧钱意图/最新评估)
+function renderSummary(costRows, trendRows) {
+  const box = document.getElementById("summary");
+  const cards = [];
+  if (costRows.length) {
+    const total = costRows.reduce((s, r) => s + (r.total_tokens || 0), 0);
+    const top = costRows.reduce((a, b) => (b.total_tokens > a.total_tokens ? b : a));
+    cards.push(
+      ["意图数", costRows.length],
+      ["累计 tokens", fmtInt(total)],
+      ["最烧钱意图", top.intent],
+    );
+  } else {
+    cards.push(["意图数", "—"]);
+  }
+  if (trendRows.length) {
+    const last = trendRows[trendRows.length - 1];
+    const m = last.metrics || {};
+    const recall = m.recall ?? m.recall_at_k;
+    cards.push(["最新评估 recall", recall !== undefined ? Number(recall).toFixed(3) : "—"]);
+  }
+  box.innerHTML = cards.map(([t, n]) =>
+    `<div class="sum-card"><div class="n">${esc(n)}</div><div class="t">${esc(t)}</div></div>`).join("");
+}
+
+async function renderAll() {
+  const [costRows, trendRows] = await Promise.all([loadCost(), loadTrend()]);
+  renderSummary(costRows || [], trendRows || []);
+  document.getElementById("last-updated").textContent =
+    `最后更新 ${new Date().toLocaleTimeString("zh-CN")} · 每 60s 自动刷新`;
+}
+
+renderAll();
+setInterval(renderAll, 60000); // 60s 自动刷新(cost 端点有 60s 服务端缓存,频率对齐)
+
 </script>
 </body>
 </html>
