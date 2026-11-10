@@ -147,3 +147,46 @@ def eval_trend() -> list[dict]:
             out.append({"id": r.id, "created_at": r.created_at.isoformat(),
                         "triggered_by": r.triggered_by, "metrics": metrics})
     return out
+
+
+# ── B 组:最近对话 + 按天成本(一次拉取,不碰 N+1 的 observations 回退) ──
+
+_recent_cache: dict = {"ts": 0.0, "data": {"traces": [], "by_day": []}}
+
+
+def _recent_activity() -> dict:
+    """最近 50 条 trace + 按天聚合;只读 trace 对象本身(usage 缺失记 0,不回退
+    observations——本端点为"活动概览",与 cost-by-intent 的精确聚合互补)。
+    Langfuse 不可达 → {traces: [], by_day: []}(fail-open)。
+    """
+    try:
+        traces = _fetch_traces()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("recent-activity 拉取失败: %s", exc)
+        return {"traces": [], "by_day": []}
+    items, by_day = [], {}
+    for t in traces[:50]:
+        meta = getattr(t, "metadata", None) or {}
+        intent = meta.get("intent") if isinstance(meta, dict) else None
+        usage = getattr(t, "usage", None) or {}
+        tokens = usage.get("total", 0) if isinstance(usage, dict) else 0
+        ts = getattr(t, "timestamp", None)
+        ts_str = ts.isoformat() if ts is not None and hasattr(ts, "isoformat") else str(ts or "")
+        day = ts_str[:10] or "未知"
+        agg = by_day.setdefault(day, {"day": day, "tokens": 0, "count": 0})
+        agg["tokens"] += tokens
+        agg["count"] += 1
+        items.append({"id": getattr(t, "id", ""), "timestamp": ts_str,
+                      "intent": intent or "未标注", "total_tokens": tokens})
+    by_day_list = sorted(by_day.values(), key=lambda r: r["day"])
+    return {"traces": items, "by_day": by_day_list}
+
+
+@router.get("/api/observability/recent-activity")
+def recent_activity_endpoint() -> dict:
+    import time
+    if time.time() - _recent_cache["ts"] < 60:
+        return _recent_cache["data"]
+    data = _recent_activity()
+    _recent_cache.update(ts=time.time(), data=data)
+    return data

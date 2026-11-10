@@ -66,6 +66,12 @@
 <h2>评估趋势(每轮分数,看哪个指标在滑)</h2>
 <div id="trend"><div class="empty">加载中…</div></div>
 
+<h2>成本按天(token 花销集中在哪几天)</h2>
+<div id="byday"><div class="empty">加载中…</div></div>
+
+<h2>最近对话(最新 50 条 trace,谁在消耗观测)</h2>
+<div id="recent"><div class="empty">加载中…</div></div>
+
 <script>
 function esc(s) { return String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
 function fmtInt(v) { return (typeof v === "number") ? v.toLocaleString("zh-CN") : String(v ?? "-"); }
@@ -130,6 +136,38 @@ async function loadTrend() {
   } catch (e) { box.innerHTML = `<div class="empty">拉取失败:${esc(e.message)}</div>`; return []; }
 }
 
+async function loadRecent() {
+  const byday = document.getElementById("byday");
+  const recent = document.getElementById("recent");
+  try {
+    const d = await fetchJson("/api/observability/recent-activity", 25000);
+    if (!d.by_day.length) {
+      byday.innerHTML = `<div class="empty">暂无按天数据(未配置密钥或还没有请求)</div>`;
+      recent.innerHTML = `<div class="empty">暂无最近对话</div>`;
+      return d;
+    }
+    const maxDay = Math.max(...d.by_day.map(x => x.tokens), 1);
+    byday.innerHTML = `<table><tr><th>日期</th><th>请求数</th><th>token</th><th>占比</th></tr>` +
+      d.by_day.map(x => `<tr><td>${esc(x.day)}</td><td>${fmtInt(x.count)}</td><td>${fmtInt(x.tokens)}</td>` +
+        `<td><div style="display:flex;align-items:center;gap:8px"><div class="bar-wrap"><div class="bar" style="width:${Math.round(x.tokens / maxDay * 100)}%"></div></div>` +
+        `<span style="font-size:12px;color:#8a5a10;font-weight:700">${Math.round(x.tokens / maxDay * 100)}%</span></div></td></tr>`).join("") +
+      `</table>`;
+    recent.innerHTML = d.traces.length
+      ? `<table><tr><th>trace</th><th>时间</th><th>意图</th><th>token</th></tr>` +
+        d.traces.slice(0, 15).map(t => `<tr><td style="font-family:monospace;font-size:12px">${esc(String(t.id).slice(0, 12))}…</td>` +
+          `<td>${esc((t.timestamp || "").replace("T", " ").slice(0, 19))}</td>` +
+          `<td>${esc(t.intent)}</td><td>${t.total_tokens ? fmtInt(t.total_tokens) : "—"}</td></tr>`).join("") +
+        `</table>` +
+        (d.traces.length > 15 ? `<div class="empty" style="padding:8px">共 ${d.traces.length} 条,仅显示最新 15 条(完整链路请打开 Langfuse)</div>` : "")
+      : `<div class="empty">暂无最近对话</div>`;
+    return d;
+  } catch (e) {
+    byday.innerHTML = `<div class="empty">拉取失败:${esc(e.message)}</div>`;
+    recent.innerHTML = `<div class="empty">拉取失败:${esc(e.message)}</div>`;
+    return { traces: [], by_day: [] };
+  }
+}
+
 // 汇总卡:从两个端点的返回数据聚合(意图数/累计 tokens/最烧钱意图/最新评估)
 function renderSummary(costRows, trendRows) {
   const box = document.getElementById("summary");
@@ -157,6 +195,7 @@ function renderSummary(costRows, trendRows) {
 
 async function renderAll() {
   const [costRows, trendRows] = await Promise.all([loadCost(), loadTrend()]);
+  await loadRecent();  // B 组:最近对话 + 按天成本(独立端点,60s 服务端缓存)
   renderSummary(costRows || [], trendRows || []);
   document.getElementById("last-updated").textContent =
     `最后更新 ${new Date().toLocaleTimeString("zh-CN")} · 每 60s 自动刷新`;

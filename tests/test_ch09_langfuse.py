@@ -104,6 +104,74 @@ def test_cost_by_intent_unreachable_empty(monkeypatch):
     assert obs.cost_by_intent() == []
 
 
+# ── B 组:recent-activity(最近对话 + 按天聚合) ────────────────
+
+def _trace(id, ts, intent, tokens):
+    """假 trace 对象(结构与 Langfuse SDK 返回对齐:属性访问)。"""
+    from types import SimpleNamespace
+    from datetime import datetime
+    return SimpleNamespace(id=id, timestamp=datetime.fromisoformat(ts),
+                           metadata={"intent": intent}, usage={"total": tokens})
+
+
+def test_recent_activity_groups_by_day(monkeypatch):
+    """最近对话列表 + 按天聚合:日期分组/计数/tokens 求和。"""
+    import app.api.observability_api as obs
+    fake = [
+        _trace("t1", "2026-11-09T10:00:00", "商品咨询", 100),
+        _trace("t2", "2026-11-09T11:00:00", "商品咨询", 200),
+        _trace("t3", "2026-11-10T09:00:00", "物流", 50),
+    ]
+    monkeypatch.setattr(obs, "_fetch_traces", lambda: fake)
+    d = obs._recent_activity()
+    assert [t["id"] for t in d["traces"]] == ["t1", "t2", "t3"]
+    assert d["by_day"] == [
+        {"day": "2026-11-09", "tokens": 300, "count": 2},
+        {"day": "2026-11-10", "tokens": 50, "count": 1},
+    ]
+
+
+def test_recent_activity_no_intent_no_usage(monkeypatch):
+    """无 intent 元数据 → "未标注";usage 缺失 → tokens 记 0(不 N+1)。"""
+    from types import SimpleNamespace
+    from datetime import datetime
+    import app.api.observability_api as obs
+    fake = [SimpleNamespace(id="t9", timestamp=datetime.fromisoformat("2026-11-10T08:00:00"),
+                            metadata=None, usage=None)]
+    monkeypatch.setattr(obs, "_fetch_traces", lambda: fake)
+    d = obs._recent_activity()
+    assert d["traces"][0]["intent"] == "未标注"
+    assert d["traces"][0]["total_tokens"] == 0
+    assert d["by_day"][0]["tokens"] == 0
+
+
+def test_recent_activity_fail_open(monkeypatch):
+    """Langfuse 不可达 → {traces: [], by_day: []},不裸栈。"""
+    import app.api.observability_api as obs
+
+    def _boom():
+        raise RuntimeError("down")
+    monkeypatch.setattr(obs, "_fetch_traces", _boom)
+    assert obs._recent_activity() == {"traces": [], "by_day": []}
+
+
+def test_recent_activity_endpoint_cached(monkeypatch):
+    """端点层 60s 缓存:第二次调用不重新拉取。"""
+    import time
+    import app.api.observability_api as obs
+    calls = {"n": 0}
+
+    def fake_fetch():
+        calls["n"] += 1
+        return []
+    monkeypatch.setattr(obs, "_fetch_traces", fake_fetch)
+    monkeypatch.setattr(obs, "_recent_cache", {"ts": 0.0, "data": {"traces": [], "by_day": []}})
+    obs.recent_activity_endpoint()
+    obs.recent_activity_endpoint()
+    assert calls["n"] == 1  # 第二次命中缓存
+    assert time.time() - obs._recent_cache["ts"] < 60
+
+
 # ── 并发归因隔离(contextvars,review P2 修复回归) ─────────────
 
 class _IntentSpy:
