@@ -95,14 +95,15 @@ async function loadCost() {
   try {
     const rows = await fetchJson("/api/observability/cost-by-intent");
     if (!rows.length) { box.innerHTML = `<div class="empty">暂无 Langfuse 数据(未配置密钥或还没有请求)</div>`; return rows; }
-    const max = Math.max(...rows.map(r => r.total_tokens), 1);
+    const sum = rows.reduce((s, r) => s + (r.total_tokens || 0), 0) || 1;
     box.innerHTML = `<table><tr><th>意图</th><th>请求数</th><th>总 token</th><th>平均 token/请求</th><th>占总花销</th></tr>` +
       rows.map(r => {
         const avg = r.req_count ? Math.round(r.total_tokens / r.req_count) : 0;
+        const pct = Math.round((r.total_tokens || 0) / sum * 100);
         return `<tr><td>${esc(r.intent)}</td><td>${fmtInt(r.req_count)}</td><td>${fmtInt(r.total_tokens)}</td>` +
           `<td>${fmtInt(avg)}</td>` +
-          `<td><div style="display:flex;align-items:center;gap:8px"><div class="bar-wrap"><div class="bar" style="width:${Math.round(r.total_tokens / max * 100)}%"></div></div>` +
-          `<span style="font-size:12px;color:#8a5a10;font-weight:700">${Math.round(r.total_tokens / max * 100)}%</span></div></td></tr>`;
+          `<td><div style="display:flex;align-items:center;gap:8px"><div class="bar-wrap"><div class="bar" style="width:${pct}%"></div></div>` +
+          `<span style="font-size:12px;color:#8a5a10;font-weight:700">${pct}%</span></div></td></tr>`;
       }).join("") +
       `</table>`;
     return rows;
@@ -146,11 +147,14 @@ async function loadRecent() {
       recent.innerHTML = `<div class="empty">暂无最近对话</div>`;
       return d;
     }
-    const maxDay = Math.max(...d.by_day.map(x => x.tokens), 1);
-    byday.innerHTML = `<table><tr><th>日期</th><th>请求数</th><th>token</th><th>占比</th></tr>` +
-      d.by_day.map(x => `<tr><td>${esc(x.day)}</td><td>${fmtInt(x.count)}</td><td>${fmtInt(x.tokens)}</td>` +
-        `<td><div style="display:flex;align-items:center;gap:8px"><div class="bar-wrap"><div class="bar" style="width:${Math.round(x.tokens / maxDay * 100)}%"></div></div>` +
-        `<span style="font-size:12px;color:#8a5a10;font-weight:700">${Math.round(x.tokens / maxDay * 100)}%</span></div></td></tr>`).join("") +
+    const daySum = d.by_day.reduce((s, x) => s + (x.tokens || 0), 0) || 1;
+    byday.innerHTML = `<table><tr><th>日期</th><th>请求数</th><th>token</th><th>占总花销</th></tr>` +
+      d.by_day.map(x => {
+        const pct = Math.round((x.tokens || 0) / daySum * 100);
+        return `<tr><td>${esc(x.day)}</td><td>${fmtInt(x.count)}</td><td>${fmtInt(x.tokens)}</td>` +
+        `<td><div style="display:flex;align-items:center;gap:8px"><div class="bar-wrap"><div class="bar" style="width:${pct}%"></div></div>` +
+        `<span style="font-size:12px;color:#8a5a10;font-weight:700">${pct}%</span></div></td></tr>`;
+      }).join("") +
       `</table>`;
     recent.innerHTML = d.traces.length
       ? `<table><tr><th>trace</th><th>时间</th><th>意图</th><th>token</th></tr>` +
