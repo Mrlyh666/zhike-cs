@@ -76,6 +76,38 @@
 └───────────────────────────────────────────────────────────────┘
 ```
 
+## 目录结构
+
+```text
+mewhelp/
+├── app/
+│   ├── main.py                 # FastAPI 入口(路由挂载 + 静态后台页)
+│   ├── core/                   # 配置 Settings / get_llm 模型入口 / token 预算倒推
+│   ├── agent/                  # LangGraph: workflow 拓扑 + nodes 节点 + naive_loop(Ch02)
+│   ├── context/                # 三层会话上下文(Ch07): 组装/截短/异步梗概摘要
+│   ├── knowledge/              # 检索(Ch03-04): hybrid_search/嵌入/重排/切块/挖知识/双写
+│   ├── tools/                  # 工具系统(Ch08): registry/executor/validate + 内置工具
+│   ├── flywheel/               # 数据飞轮流水线(Ch09): 标准化→LLM 查重→归并
+│   ├── observability/          # Langfuse 自定义回调(fail-open)
+│   ├── topics/                 # 主题分类器(Ch10): 类目表/seed 数据/预标/训练/评测/推理
+│   ├── prompts/                # 各节点 PromptTemplate(system/intent/coref/扩写/飞轮)
+│   ├── api/                    # chat/kb/context/csat/flywheel/mcp_client/observability/tools/topics
+│   ├── db/                     # SQLAlchemy 模型 / 会话 / 落池 / seed
+│   └── schemas/                # pydantic 请求模型
+├── static/                     # 聊天页 + 后台页(纯静态单文件,统一吸顶导航)
+├── docs/                       # ch01–ch10 需求/规格/计划
+├── dev-notes/                  # 逐章开发日志(含翻车复盘)
+├── evals/                      # 评估脚本 + 金标样例 + 验收报告
+├── tests/                      # pytest 全桩(不触真实外部服务)
+├── mcp_servers/                # 自建 MCP Server(logistics:8901 / aftersales:8902)
+├── migrations/                 # 增量 DDL(ch09 CSAT / ch10 主题表)
+├── data/                       # 知识库源 md / 评估集 / ch10 模型产物(不入库)
+├── docker-compose.yml          # 应用编排
+├── docker-compose.langfuse.yml # Langfuse:2 + Postgres
+├── docker-compose.milvus.yml   # Milvus standalone(ARM64 板)
+└── Makefile · requirements*.txt · AGENTS.md
+```
+
 ## 快速开始
 
 ```bash
