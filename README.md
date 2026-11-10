@@ -20,6 +20,62 @@
 | Ch09a | CSAT 满意度调查（姊妹功能）：👍/👎 接后端状态机 + csat_pending 临时态 + 独立调查表 + 追询问卷 | `docs/ch09a-csat-spec.md` |
 | Ch10 | 主题分类器：RoBERTa-wwm-ext 全参微调 17 类多标签（确定性 seed 数据 17 类×10 条 + 样本级迭代分层 80/10/10）+ 阈值校准（sigmoid 0.2 扫描定优）+ 旁路批量归类落 topic_classifications（fail-open）+ `/topics` 分布页 + `/acceptance` 验收三页（评测详情/数据产物/错例复核） | `docs/ch10-spec.md` |
 
+## 框架结构图
+
+```text
+┌─────────────────────────── 用户层 ────────────────────────────┐
+│  聊天页 /(星露谷风,SSE 流式+引用角标+会话侧栏+订单卡片+CSAT)     │
+│  后台: /admin 总览 · /kb 知识库 · /review 飞轮 · /observability │
+│        · /topics 分布 · /acceptance 验收三页(统一吸顶导航)       │
+└──────────────┬───────────────────────────────┬───────────────┘
+               │ POST /chat (SSE)              │ 旁路批跑
+┌──────────────▼───────────────┐  ┌────────────▼───────────────┐
+│  LangGraph Workflow (Ch05-08)│  │  主题分类器 (Ch10)          │
+│  coref → intent → route      │  │  RoBERTa-wwm-ext 17类多标签 │
+│   ├─ retrieval ─┐            │  │  CPU 全参微调(sigmoid 0.2)  │
+│   ├─ gate ──────┼─ 置信度闸  │  │  问题池 → topic_classif.    │
+│   ├─ agent ─────┘            │  │  (fail-open,不进对话主链路)  │
+│   ├─ 退款子流程 order_inject  │  └────────────┬───────────────┘
+│   │   → policy_search →      │               │
+│   │     agent_refund         │               ▼
+│   ├─ 建单确认 ticket_check → │        topic_classifications
+│   │   interrupt → ticket_...  │        /topics /acceptance 展示
+│   └─ logging (trace 落库)    │
+└──────┬──────────────┬────────┘
+       │ 工具调用      │ 置信度<0.40 拦截落池
+┌──────▼──────────────▼─────────────────────────────────────────┐
+│  工具系统 (Ch08): registry 注册中心                             │
+│   ├─ 内置: query_order / query_product / query_faq            │
+│   ├─ MCP 动态发现: logistics:8901 / aftersales:8902           │
+│   └─ executor 执行引擎(JSON Schema 校验/超时/重试/审计)          │
+└──────────────┬────────────────────────────────────────────────┘
+               │ 检索请求
+┌──────────────▼────────────────────────────────────────────────┐
+│  知识检索 (Ch03-04): hybrid_search                              │
+│   dense(BGE-M3 嵌入) + BM25 → RRF 融合 → 精排 rerank           │
+│   kb_min_score=0.55 门槛;低分无命中 → query_faq 降级 LIKE        │
+└──────┬───────────────────────────┬────────────────────────────┘
+       │ 向量                       │ 权威源
+┌──────▼───────────┐   ┌───────────▼────────────────────────────┐
+│  Milvus (HNSW    │   │  MySQL (SQLAlchemy)                     │
+│  cosine 1024维)  │◄──┤  conversations / tickets / review_queue │
+└──────────────────┘双写│  knowledge_chunks / csat_surveys /      │
+  双写: pending→embed   │  topic_classifications / eval_runs      │
+  →upsert→done         └─────────────────────────────────────────┘
+
+┌─────────────────────────── 数据飞轮 (Ch09) ───────────────────┐
+│  三来源落池: 检索低置信度(<0.40) / 用户点踩 / 自检              │
+│   ↓ 标准化 + AI 建议答案 → LLM 查重 → 归并(review_queue)       │
+│  人工核准(/review) → 单条双写回知识库 ──► 知识检索层            │
+└───────────────────────────────────────────────────────────────┘
+
+┌─────────────────────────── 可观测 (Ch09) ─────────────────────┐
+│  Langfuse trace 树(per-request callbacks,fail-open)           │
+│   → 按意图 token 花销 / 成本按天 / 最近对话                    │
+│  eval_runs 评估趋势(make eval 定时) → /observability 展示      │
+└───────────────────────────────────────────────────────────────┘
+```
+
 ## 快速开始
 
 ```bash
