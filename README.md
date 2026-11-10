@@ -215,28 +215,53 @@ python -m mcp_servers.aftersales_server &
 
 ### CLI 快速验证
 
+> 前提：服务已启动（第 3 步）。每条命令都标了成功标志，对不上就查上面的常见问题表。
+> 带 `-N` 的 SSE 命令会持续输出，看完按 `Ctrl+C` 断开即可。
+
+#### 1. 流式对话（先验证模型连通，Ch05 图管线）
+
 ```bash
-# SSE 流式对话（Ch05 图管线）
 curl -N -X POST http://localhost:8000/chat \
   -H "Content-Type: application/json" \
   -d '{"session_id":"demo1","message":"你好"}'
+```
 
-# 退款全链路（验收 3）
+✓ 成功标志：持续输出 `data: {...}` 帧，每帧是一个 JSON（`type` 为 `token` 的是流式文字），最后一条是 `data: [DONE]`。
+✗ 卡住无输出 → 模型端点不通，见常见问题表。
+
+#### 2. 工具调用与退款全链路（Ch06 验收 3）
+
+```bash
 curl -N -X POST http://localhost:8000/chat \
   -H "Content-Type: application/json" \
   -d '{"session_id":"demo1","message":"冻干鸡肉粒 1001 能退吗"}'
+```
 
-# 订单选择器触发（验收 4）
+✓ 成功标志：输出里先出现工具轨迹帧（query_order / query_product），最终回复包含商品名与退款政策依据（引用角标）。
+
+#### 3. 订单选择器（Ch06 验收 4，槽位暂停-恢复）
+
+```bash
 curl -N -X POST http://localhost:8000/chat \
   -H "Content-Type: application/json" \
   -d '{"session_id":"demo2","message":"我要退款"}'
+```
 
-# 建工单（Ch05 前端按钮路径，用户已确认）
+✓ 成功标志：SSE 返回订单列表数据帧（前端渲染成可点选卡片；CLI 只能看到 JSON）。
+
+#### 4. 建工单（直接建，不走确认流）
+
+```bash
 curl -X POST http://localhost:8000/tickets \
   -H "Content-Type: application/json" \
   -d '{"session_id":"demo1","description":"测试","ticket_type":"after_sales"}'
+```
 
-# 建单确认流（Ch08 验收 4/5）：同一会话两步走
+✓ 成功标志：JSON 返回带 `"id": 数字` 的工单对象。
+
+#### 5. 建单确认流（Ch08 验收 4/5，interrupt 两步走，同一 session_id）
+
+```bash
 # 第一步：触发建单 → SSE 返回 ticket_preview 帧（chat 页渲染预览卡片）
 curl -N -X POST http://localhost:8000/chat \
   -H "Content-Type: application/json" \
@@ -246,33 +271,58 @@ curl -N -X POST http://localhost:8000/chat \
 curl -N -X POST http://localhost:8000/chat \
   -H "Content-Type: application/json" \
   -d '{"session_id":"demo8","message":"","resume_ticket":"confirm"}'
+```
 
-# 工具清单查看（Ch08 验收 3：Server 加了新工具后 POST /api/tools/refresh 即出现）
+✓ 第一步成功标志：SSE 出现 `ticket_preview` 帧（含工单类型与描述预览）。
+✓ 第二步成功标志：回复带新工单号；改 `resume_ticket:"cancel"` 则工单不建。
+
+#### 6. 工具清单（Ch08 验收 3）
+
+```bash
 curl http://localhost:8000/api/tools
+```
 
-# 满意度反馈（Ch09a 姊妹功能）：👎 置工单待评价 → 提交 3 星问卷 → 工单回处理中
+✓ 成功标志：JSON 列出内置工具；启动两个 MCP Server 后 `POST /api/tools/refresh` 再看，会多出物流/售后工具。
+
+#### 7. 满意度反馈（Ch09a，工单状态机）
+
+```bash
+# 👎 置工单待评价
 curl -X POST http://localhost:8000/api/tickets/1/feedback \
   -H "Content-Type: application/json" \
   -d '{"action":"unresolved"}'
-
-# 可观测性与数据飞轮（Ch09）：观测栈 + 两个后台页
-make langfuse-up        # Langfuse:2 + Postgres，浏览器开 http://localhost:3000(首次注册账号,.env 填公钥/私钥)
-make dev                # 应用 :8000
-# 浏览器: /review 待审队列(列表/详情含原话+召回快照/通过写知识库/驳回)
-#         /observability 按意图 token 花销 + 评估趋势
-make eval               # 手动跑一轮评估落 eval_runs(需 Milvus+嵌入可用;不可达则 SKIP)
-# Windows 计划任务每日定时跑: schtasks /create /tn "mewhelp-eval" /tr "make eval" /sc daily
+# 提交 3 星问卷 → 工单回处理中
 curl -X POST http://localhost:8000/api/csat/survey \
   -H "Content-Type: application/json" \
   -d '{"ticket_id":1,"score":3,"comment":"回复不够详细"}'
+```
 
-# 主题分类器（Ch10）：造数据 → 训练 → 评测 → 旁路批量归类
+✓ 成功标志：第一条调用后工单状态变 `csat_pending`；第二条提交后回到 `processing`。
+
+#### 8. 观测栈与数据飞轮（Ch09，可选组件）
+
+```bash
+make langfuse-up        # 启动 Langfuse:2 + Postgres，浏览器开 http://localhost:3000(首次注册账号,.env 填公钥/私钥)
+make dev                # 应用 :8000
+make eval               # 手动跑一轮评估落 eval_runs(需 Milvus+嵌入可用;不可达则 SKIP)
+# Windows 计划任务每日定时跑: schtasks /create /tn "mewhelp-eval" /tr "make eval" /sc daily
+```
+
+✓ 成功标志：浏览器 `/review` 出现待审队列（详情含用户原话 + 召回快照分数分档）；`/observability` 出现汇总卡 + 按意图 token 花销 + 评估趋势。
+💡 想让问题进入飞轮：聊天里问一个知识库没有的问题（回答会被置信度闸拦截），或对回答点 👎 提交低分问卷。
+
+#### 9. 主题分类器（Ch10，可选训练链路）
+
+```bash
 python -m app.topics.seed_demo_data        # 确定性数据集 170 条(17 类×10,可复现)
 python -m app.topics.train                 # CPU 全参微调(需 requirements-ch10.txt 的训练依赖)
 python -m app.topics.evaluate --threshold 0.2   # 测试集 F1 报告(阈值扫描定优)
-# 浏览器: /topics 主题分布 → 点「归类一批」把问题池低置信度问题归类落表
-#         /acceptance/eval 评测详情 · /acceptance/data 数据产物 · /acceptance/errors 错例复核
-# 后台总览: /admin 五模块卡片(知识库/飞轮/观测/主题分类器/评估趋势)
+```
+
+✓ seed 成功标志：输出 `[seed] 共 170 条 ... train=140 val=16 test=14` 与各类条数表。
+✓ train 成功标志：输出 `[train] 完成,总耗时 ...s` 与 `[save] 模型落盘 data/ch10/model`（CPU 约 5-15 分钟）。
+✓ evaluate 成功标志：输出 17 类 P/R/F1 表与 `micro`/`macro` F1 汇总（演示级 170 条数据 micro-F1 约 0.22 属正常）。
+💡 训练完成后：浏览器 `/topics` 点「归类一批」把问题池归类落表；`/acceptance` 三页看验收详情。
 
 ## 测试
 
