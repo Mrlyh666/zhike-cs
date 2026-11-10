@@ -25,6 +25,7 @@
   .delta-up { color: #4c6e2f; font-weight: 700; }
   .delta-down { color: #a13327; font-weight: 700; }
   .delta-flat { color: #8a6a3c; }
+  th .hint-ico { border-bottom: 1px dashed #b98d54; cursor: help; font-style: normal; }
   /* ── 统一导航栏(各后台页复制同一份,当前页标 active) ── */
   .topnav { position: sticky; top: 0; z-index: 99; display: flex; align-items: center; gap: 4px; background: #fffaf0; border: 2px solid #b98d54; border-radius: 10px; padding: 8px 14px; margin-bottom: 18px; flex-wrap: wrap; }
   .topnav .brand { font-weight: 700; margin-right: 12px; }
@@ -94,7 +95,8 @@ async function loadCost() {
         const avg = r.req_count ? Math.round(r.total_tokens / r.req_count) : 0;
         return `<tr><td>${esc(r.intent)}</td><td>${fmtInt(r.req_count)}</td><td>${fmtInt(r.total_tokens)}</td>` +
           `<td>${fmtInt(avg)}</td>` +
-          `<td><div class="bar-wrap"><div class="bar" style="width:${Math.round(r.total_tokens / max * 100)}%"></div></div></td></tr>`;
+          `<td><div style="display:flex;align-items:center;gap:8px"><div class="bar-wrap"><div class="bar" style="width:${Math.round(r.total_tokens / max * 100)}%"></div></div>` +
+          `<span style="font-size:12px;color:#8a5a10;font-weight:700">${Math.round(r.total_tokens / max * 100)}%</span></div></td></tr>`;
       }).join("") +
       `</table>`;
     return rows;
@@ -117,7 +119,7 @@ async function loadTrend() {
       const arrow = delta > 0 ? "📈" : (delta < 0 ? "📉" : "➖");
       return `<td>${last.metrics[k] ?? "-"} <span class="${cls}">${arrow} ${(delta >= 0 ? "+" : "") + delta.toFixed(4)}</span></td>`;
     }).join("");
-    const heads = keys.map(k => `<th title="${esc(METRIC_DESC[k] || "")}">${esc(k)} ⍰</th>`).join("");
+    const heads = keys.map(k => `<th title="${esc(METRIC_DESC[k] || "")}">${esc(k)} <i class="hint-ico">ⓘ</i></th>`).join("");
     box.innerHTML =
       `<table><tr><th>轮次</th><th>时间</th><th>触发</th><th>条数</th>${heads}</tr>` +
       rows.map(r => `<tr><td>#${r.id}</td><td>${esc(r.created_at)}</td><td>${esc(r.triggered_by)}</td>` +
