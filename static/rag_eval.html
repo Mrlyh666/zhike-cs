@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>RAG 评估 · 喵帮忙</title>
+<style>
+  body { font-family: "Microsoft YaHei", sans-serif; background: #f5eeda; margin: 0; padding: 20px; color: #4e3421; }
+  h1 { font-size: 20px; margin: 0 0 4px; display: flex; align-items: center; }
+  h2 { font-size: 16px; margin: 18px 0 8px; }
+  /* ── 统一导航栏(各后台页复制同一份,当前页标 active) ── */
+  .topnav { position: sticky; top: 0; z-index: 99; display: flex; align-items: center; gap: 4px; background: #fffaf0; border: 2px solid #b98d54; border-radius: 10px; padding: 8px 14px; margin-bottom: 18px; flex-wrap: wrap; }
+  .topnav .brand { font-weight: 700; margin-right: 12px; }
+  .topnav a { color: #8a5a10; text-decoration: none; padding: 4px 10px; border-radius: 6px; font-size: 14px; }
+  .topnav a:hover { background: #fbe6c8; }
+  .topnav a.active { background: #b98d54; color: #fff; }
+  .topnav .dropdown { position: relative; }
+  .topnav .menu { display: none; position: absolute; top: 100%; left: 0; background: #fffaf0; border: 2px solid #b98d54; border-radius: 8px; min-width: 110px; z-index: 9; padding: 4px; }
+  .topnav .dropdown:hover .menu { display: block; }
+  .topnav .menu a { display: block; font-size: 13px; padding: 5px 10px; }
+  /* ── 汇总卡(与 admin 同款语言) ── */
+  .summary { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 6px; }
+  .sum-card { background: #fffaf0; border: 2px solid #b98d54; border-radius: 10px; padding: 10px 18px; text-align: center; min-width: 130px; }
+  .sum-card .n { font-size: 22px; font-weight: 700; color: #8a5a10; font-variant-numeric: tabular-nums; }
+  .sum-card .t { font-size: 12px; color: #8a6a3c; }
+  .last-updated { color: #8a6a3c; font-size: 12px; margin-bottom: 4px; }
+  .btn { border: 1px solid #d9a86a; border-radius: 8px; padding: 5px 12px; cursor: pointer; background: #fffaf0; color: #8a5a10; font-family: inherit; }
+  .btn:hover { background: #fbe6c8; }
+  .btn:disabled { opacity: .5; cursor: not-allowed; }
+  /* ── 矩阵表 ── */
+  table { border-collapse: collapse; width: 100%; background: #fffaf0; border: 2px solid #b98d54; border-radius: 10px; overflow: hidden; }
+  th, td { padding: 8px 12px; text-align: left; border-bottom: 1px solid #e8d5b0; font-size: 13px; }
+  th { background: #f0e2c4; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  tr.best td { background: #e4efd8; font-weight: 700; }
+  /* ── 柱状图(纯 CSS,零依赖) ── */
+  .chart { display: flex; align-items: flex-end; gap: 28px; background: #fffaf0; border: 2px solid #b98d54; border-radius: 10px; padding: 18px 20px 10px; height: 220px; }
+  .chart-group { flex: 1; display: flex; align-items: flex-end; justify-content: center; gap: 6px; height: 100%; border-left: 1px dashed #e8d5b0; padding-left: 14px; }
+  .chart-group:first-child { border-left: none; padding-left: 0; }
+  .bar-col { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 4px; width: 34px; height: 100%; }
+  .bar-rect { width: 100%; border-radius: 4px 4px 0 0; min-height: 2px; }
+  .bar-rect.dense { background: #d9a86a; }
+  .bar-rect.bm25 { background: #6e9652; }
+  .bar-rect.r1 { background: #d9a86a; }
+  .bar-rect.r2 { background: #b98d54; }
+  .bar-val { font-size: 11px; color: #8a5a10; font-weight: 700; }
+  .bar-name { font-size: 11px; color: #8a6a3c; writing-mode: horizontal-tb; }
+  .legend { display: flex; gap: 16px; font-size: 12px; color: #8a6a3c; margin-top: 6px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; }
+  /* ── 端到端覆盖 ── */
+  .faith-cards { display: flex; gap: 12px; margin-bottom: 10px; }
+  .empty { text-align: center; color: #8a6a3c; padding: 24px; }
+  details.note { background: #fffaf0; border: 2px solid #b98d54; border-radius: 10px; padding: 10px 14px; font-size: 13px; }
+  details.note summary { cursor: pointer; color: #8a5a10; font-weight: 700; }
+  details.note div { margin-top: 8px; line-height: 1.7; }
+  .faith-item { background: #f7dcd6; border-radius: 8px; padding: 6px 10px; margin: 4px 0; font-size: 12px; }
+</style>
+</head>
+<body>
+<nav class="topnav">
+  <span class="brand">🐱 喵帮忙·后台</span>
+  <a href="/admin">后台首页</a>
+  <a href="/kb">知识库</a>
+  <a href="/review">飞轮审核</a>
+  <a href="/observability">观测成本</a>
+  <a href="/rag-eval" class="active">RAG 评估</a>
+  <div class="dropdown">
+    <a href="/topics">主题分类 ▾</a>
+    <div class="menu">
+      <a href="/topics">主题分布</a>
+      <a href="/acceptance/eval">评测详情</a>
+      <a href="/acceptance/data">数据产物</a>
+      <a href="/acceptance/errors">错例复核</a>
+    </div>
+  </div>
+</nav>
+
+<h1>📋 RAG 评估
+  <button class="btn" id="rerun" style="margin-left:14px" title="重跑 48 题四策略评估(分钟级,后台作业)">▶ 重跑评估</button></h1>
+<div class="last-updated" id="last-updated"></div>
+<div class="summary" id="summary"><div class="sum-card"><div class="n">…</div><div class="t">加载中</div></div></div>
+
+<h2>四策略 × 四桶对照(每格 recall@5 / recall@10 / mrr,行最优绿色)</h2>
+<div id="matrix"><div class="empty">加载中…</div></div>
+
+<h2>四策略整体对比(柱状)</h2>
+<div id="chart-overall"><div class="empty">加载中…</div></div>
+<div class="legend"><span><i style="background:#d9a86a"></i>recall@5</span><span><i style="background:#b98d54"></i>MRR</span></div>
+
+<h2>证据覆盖: dense vs BM25 分桶 recall@5(互补关系)</h2>
+<div id="chart-coverage"><div class="empty">加载中…</div></div>
+<div class="legend"><span><i style="background:#d9a86a"></i>dense(语义)</span><span><i style="background:#6e9652"></i>bm25(稀疏)</span></div>
+
+<h2>端到端答案覆盖(生成段 faithfulness)</h2>
+<div class="faith-cards" id="faith-cards"><div class="empty">加载中…</div></div>
+<div id="faith-list"></div>
+
+<details class="note">
+  <summary>评估口径说明(点开)</summary>
+  <div>命中 = 召回 chunk_id 命中 ground_truth 任一;MRR = 最优命中名次倒数(全 miss 记 0)。四桶:A_policy 政策 / B_model 型号 / C_colloquial 口语 / E_multi 多约束,桶内嵌难度梯度。<br>
+  端到端裁判 = 主模型自判(逐句引用核对,faith_cases 台账记 judge_model),口径偏严——"建议转人工"类套话也可能判无依据。重跑会更新 JSON 产物与 md 报告,不改变评估口径。</div>
+</details>
+
+<script>
+function esc(s) { return String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function fmtInt(v) { return (typeof v === "number") ? v.toLocaleString("zh-CN") : String(v ?? "-"); }
+const BUCKETS = [["A_policy", "政策"], ["B_model", "型号"], ["C_colloquial", "口语"], ["E_multi", "多约束"]];
+
+async function fetchJson(url, ms = 25000) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), ms);
+  try { return await (await fetch(url, { signal: ctl.signal })).json(); }
+  finally { clearTimeout(timer); }
+}
+
+function renderSummary(d) {
+  const box = document.getElementById("summary");
+  if (!d.available) { box.innerHTML = `<div class="sum-card"><div class="n">—</div><div class="t">尚无评估产物</div></div>`; return; }
+  const strategies = d.retrieval || {};
+  const names = Object.keys(strategies);
+  // 最优策略:整体 mrr 最高者
+  let best = "—", bestMrr = -1, bestRecall = null;
+  for (const s of names) {
+    if ((strategies[s].mrr ?? 0) > bestMrr) { bestMrr = strategies[s].mrr; best = s; bestRecall = strategies[s]; }
+  }
+  const faithRate = d.faith_total ? Math.round(d.faithful / d.faith_total * 100) + "%" : "—";
+  box.innerHTML = [
+    ["最优策略", best],
+    ["整体 recall@5", bestRecall ? bestRecall["recall@5"].toFixed(3) : "—"],
+    ["整体 MRR", bestMrr >= 0 ? bestMrr.toFixed(3) : "—"],
+    ["端到端 faithful", d.faithful + "/" + d.faith_total + " (" + faithRate + ")"],
+    ["评估集数量", fmtInt(d.dataset_size) + " 题"],
+  ].map(([t, n]) => `<div class="sum-card"><div class="n">${esc(n)}</div><div class="t">${esc(t)}</div></div>`).join("");
+  document.getElementById("last-updated").textContent =
+    `最后评估 ${esc((d.created_at || "").replace("T", " "))} · 产物 ${esc(d.report_file || "")}`;
+}
+
+function renderMatrix(d) {
+  const box = document.getElementById("matrix");
+  if (!d.available) { box.innerHTML = `<div class="empty">${esc(d.detail || "尚无数据")}</div>`; return; }
+  const strategies = d.retrieval || {};
+  const names = Object.keys(strategies);
+  const heads = BUCKETS.map(([b, t]) => `<th>${t} <span style="font-weight:400;font-size:11px">${b}</span></th>`).join("");
+  // 行最优判定:每桶 mrr 最高的策略行
+  const rowMrr = names.map(s => BUCKETS.map(([b]) => (strategies[s].by_bucket?.[b]?.mrr) ?? 0));
+  const bestIdx = BUCKETS.map((_, bi) => rowMrr.reduce((bi2, arr, i) => (arr[bi] > rowMrr[bi2][bi] ? i : bi2), 0));
+  const rows = names.map((s, si) =>
+    `<tr${si === bestIdx[0] && strategies[s].mrr === Math.max(...names.map(x => strategies[x].mrr)) ? "" : ""}>` +
+    `<td>${esc(s)}${si === 0 ? "" : ""}</td>` +
+    BUCKETS.map(([b], bi) => {
+      const m = strategies[s].by_bucket?.[b] || {};
+      const cell = `${(m["recall@5"] ?? 0).toFixed(3)} / ${(m["recall@10"] ?? 0).toFixed(3)} / ${(m.mrr ?? 0).toFixed(3)}`;
+      const cls = bestIdx[bi] === si ? ' class="best"' : "";
+      return `<td${cls}>${cell}</td>`;
+    }).join("") + `</tr>`).join("");
+  // 整体最优行也标绿:重画一遍把最优策略整行加 class
+  const bestStrategy = names.reduce((a, b) => (strategies[b].mrr > strategies[a].mrr ? b : a), names[0]);
+  const rowsFinal = names.map(s => {
+    const isBest = s === bestStrategy;
+    return `<tr${isBest ? ' class="best"' : ""}><td>${esc(s)}${isBest ? " ⭐" : ""}</td>` +
+      BUCKETS.map(([b], bi) => {
+        const m = strategies[s].by_bucket?.[b] || {};
+        const cell = `${(m["recall@5"] ?? 0).toFixed(3)} / ${(m["recall@10"] ?? 0).toFixed(3)} / ${(m.mrr ?? 0).toFixed(3)}`;
+        const cls = bestIdx[bi] === si ? ' style="background:#e4efd8"' : "";
+        return `<td${isBest ? "" : cls}>${cell}</td>`;
+      }).join("") + `</tr>`;
+  }).join("");
+  box.innerHTML = `<table><tr><th>策略 \\ 桶</th>${heads}</tr>${rowsFinal}</table>`;
+}
+
+function chartOverall(d) {
+  const box = document.getElementById("chart-overall");
+  if (!d.available) { box.innerHTML = `<div class="empty">${esc(d.detail || "尚无数据")}</div>`; return; }
+  const strategies = d.retrieval || {};
+  const names = Object.keys(strategies);
+  box.innerHTML = `<div class="chart">` + names.map(s => {
+    const m = strategies[s];
+    const h1 = Math.round((m["recall@5"] ?? 0) * 100), h2 = Math.round((m.mrr ?? 0) * 100);
+    return `<div class="chart-group">` +
+      `<div class="bar-col"><span class="bar-val">${(m["recall@5"] ?? 0).toFixed(2)}</span><div class="bar-rect r1" style="height:${h1}%"></div></div>` +
+      `<div class="bar-col"><span class="bar-val">${(m.mrr ?? 0).toFixed(2)}</span><div class="bar-rect r2" style="height:${h2}%"></div></div>` +
+      `<div class="bar-name">${esc(s)}</div></div>`;
+  }).join("") + `</div>`;
+}
+
+function chartCoverage(d) {
+  const box = document.getElementById("chart-coverage");
+  if (!d.available) { box.innerHTML = `<div class="empty">${esc(d.detail || "尚无数据")}</div>`; return; }
+  const dense = (d.retrieval || {})["pure_dense"] || {}, bm25 = (d.retrieval || {})["pure_bm25"] || {};
+  box.innerHTML = `<div class="chart">` + BUCKETS.map(([b, t]) => {
+    const dv = (dense.by_bucket?.[b]?.["recall@5"]) ?? 0, bv = (bm25.by_bucket?.[b]?.["recall@5"]) ?? 0;
+    return `<div class="chart-group">` +
+      `<div class="bar-col"><span class="bar-val">${dv.toFixed(2)}</span><div class="bar-rect dense" style="height:${Math.round(dv * 100)}%"></div><div class="bar-name">dense</div></div>` +
+      `<div class="bar-col"><span class="bar-val">${bv.toFixed(2)}</span><div class="bar-rect bm25" style="height:${Math.round(bv * 100)}%"></div><div class="bar-name">bm25</div></div>` +
+      `<div class="bar-name" style="font-weight:700">${esc(t)}</div></div>`;
+  }).join("") + `</div>`;
+}
+
+function renderFaith(d) {
+  const cards = document.getElementById("faith-cards");
+  const list = document.getElementById("faith-list");
+  if (!d.available) { cards.innerHTML = `<div class="empty">${esc(d.detail || "尚无数据")}</div>`; list.innerHTML = ""; return; }
+  const rate = d.faith_total ? Math.round(d.hallucination / d.faith_total * 100) : 0;
+  cards.innerHTML = [
+    ["✓ 有依据 " + d.faithful, "#e4efd8"],
+    ["✗ 判编造 " + d.hallucination, "#f7dcd6"],
+    ["编造率 " + rate + "%", "#fffaf0"],
+  ].map(([t, bg]) => `<div class="sum-card" style="background:${bg}"><div class="n" style="font-size:18px">${esc(t)}</div></div>`).join("");
+  const rows = d.faith_rows || [];
+  list.innerHTML = rows.length
+    ? `<details class="note"><summary>判编造条目摘要(${rows.length} 条)</summary><div>` +
+      rows.map(r => `<div class="faith-item">✗ [${esc(r.bucket)}] ${esc(r.reason || "(无 reason)")}</div>`).join("") +
+      `</div></details>`
+    : "";
+}
+
+async function loadReport() {
+  try {
+    const d = await fetchJson("/api/rag-eval/report");
+    renderSummary(d); renderMatrix(d); chartOverall(d); chartCoverage(d); renderFaith(d);
+    return d;
+  } catch (e) {
+    document.getElementById("summary").innerHTML = `<div class="empty">拉取失败:${esc(e.message)}</div>`;
+    return null;
+  }
+}
+
+// 重跑:POST run → 轮询 job → 完成刷新(分钟级作业,按钮期间禁用)
+document.getElementById("rerun").addEventListener("click", async () => {
+  const btn = document.getElementById("rerun");
+  btn.disabled = true; btn.textContent = "⏳ 评估中…";
+  try {
+    const { job_id } = await fetchJson("/api/rag-eval/run", 15000);
+    for (;;) {
+      await new Promise(r => setTimeout(r, 5000));
+      const st = await fetchJson(`/api/rag-eval/job/${job_id}`);
+      if (st.status === "done") { await loadReport(); break; }
+      if (st.status === "failed") { alert("评估失败:" + (st.error || "未知错误")); break; }
+    }
+  } catch (e) {
+    if (String(e.message).includes("409")) alert("已有评估作业在跑,等它完成");
+    else alert("触发失败:" + e.message);
+  } finally { btn.disabled = false; btn.textContent = "▶ 重跑评估"; }
+});
+
+loadReport();
+</script>
+</body>
+</html>

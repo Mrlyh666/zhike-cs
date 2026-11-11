@@ -12,6 +12,7 @@ from app.api.csat import router as csat_router
 from app.api.flywheel_api import router as flywheel_router
 from app.api.observability_api import router as observability_router
 from app.api.topics_api import router as topics_router
+from app.api.rag_eval_api import router as rag_eval_router
 
 
 @asynccontextmanager
@@ -63,6 +64,7 @@ app.include_router(csat_router)
 app.include_router(flywheel_router)
 app.include_router(observability_router)
 app.include_router(topics_router)
+app.include_router(rag_eval_router)
 
 
 @app.get("/")
@@ -93,6 +95,12 @@ def review_console() -> FileResponse:
 def observability_console() -> FileResponse:
     """Ch09 观测与成本页。"""
     return FileResponse("static/observability.html")
+
+
+@app.get("/rag-eval")
+def rag_eval_console() -> FileResponse:
+    """RAG 评估后台页(Ch04 四策略对照/证据覆盖/端到端)。"""
+    return FileResponse("static/rag_eval.html")
 
 
 @app.get("/topics")
