@@ -126,8 +126,11 @@ let _lastReport = null;
 async function fetchJson(url, ms = 25000) {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), ms);
-  try { return await (await fetch(url, { signal: ctl.signal })).json(); }
-  finally { clearTimeout(timer); }
+  try {
+    const r = await fetch(url, { signal: ctl.signal });
+    if (!r.ok) throw new Error("HTTP " + r.status + (r.status === 409 ? " (已有评估在跑)" : ""));
+    return await r.json();
+  } finally { clearTimeout(timer); }
 }
 
 function renderSummary(d) {
