@@ -97,9 +97,9 @@
 
 <h2>检索质量评估
   <span style="float:right" id="quality-tabs"></span></h2>
+<div class="legend" id="legend-strategies"></div>
 <div id="quality-chart"><div class="empty">加载中…</div></div>
 <div id="quality-names" class="names-row"></div>
-<div class="legend" id="legend-strategies"></div>
 <div id="quality-summary" class="q-summary"></div>
 
 <h2>端到端答案覆盖(生成段 faithfulness)</h2>
@@ -217,28 +217,16 @@ function renderQuality() {
   }
   const strategies = _lastReport.retrieval || {};
   const groups = [...BUCKETS.map(([b, t]) => [b, t]), ["__overall__", "总体"]];
-  let barsHtml = "";
-  if (currentMetric === "coverage") {
-    // dense vs bm25 两柱
-    barsHtml = groups.map(([b, t]) => {
-      const dv = (((strategies.pure_dense || {}).by_bucket || {})[b]?.["recall@5"]) ?? (b === "__overall__" ? (strategies.pure_dense || {})["recall@5"] ?? 0 : 0);
-      const bv = (((strategies.pure_bm25 || {}).by_bucket || {})[b]?.["recall@5"]) ?? (b === "__overall__" ? (strategies.pure_bm25 || {})["recall@5"] ?? 0 : 0);
-      return `<div class="chart-group">` +
-        `<div class="bar-col"><span class="bar-val">${dv.toFixed(2)}</span><div class="bar-rect dense" style="height:${Math.round(dv * 100)}%"></div></div>` +
-        `<div class="bar-col"><span class="bar-val">${bv.toFixed(2)}</span><div class="bar-rect bm25" style="height:${Math.round(bv * 100)}%"></div></div></div>`;
+  // 四个 tab 统一四策略四柱;coverage 用 recall@5 分桶数据,总结讲互补洞察
+  const barsHtml = groups.map(([b]) => {
+    const bars = STRATEGY_META.map(([key, , cls]) => {
+      const m = b === "__overall__" ? (strategies[key] || {}) : (((strategies[key] || {}).by_bucket || {})[b] || {});
+      const v = m[currentMetric === "coverage" ? "recall@5" : currentMetric] ?? 0;
+      return `<div class="bar-col"><span class="bar-val">${v.toFixed(2)}</span>` +
+        `<div class="bar-rect ${cls}" style="height:${Math.round(v * 100)}%"></div></div>`;
     }).join("");
-  } else {
-    // 四策略四柱
-    barsHtml = groups.map(([b]) => {
-      const bars = STRATEGY_META.map(([key, , cls]) => {
-        const m = b === "__overall__" ? (strategies[key] || {}) : (((strategies[key] || {}).by_bucket || {})[b] || {});
-        const v = m[currentMetric] ?? 0;
-        return `<div class="bar-col"><span class="bar-val">${v.toFixed(2)}</span>` +
-          `<div class="bar-rect ${cls}" style="height:${Math.round(v * 100)}%"></div></div>`;
-      }).join("");
-      return `<div class="chart-group">${bars}</div>`;
-    }).join("");
-  }
+    return `<div class="chart-group">${bars}</div>`;
+  }).join("");
   box.innerHTML = `<div class="chart">${barsHtml}</div>`;
   namesBox.innerHTML = groups.map(([, t]) => `<div class="nm">${esc(t)}</div>`).join("");
   sumBox.innerHTML = summarizeQuality(strategies);
