@@ -256,6 +256,19 @@ def run_ch04_faithfulness(evalset: list[dict], strategy: str = "hybrid_rerank") 
     return rows
 
 
+def run_ch04_faithfulness_all(evalset: list[dict], strategies=STRATEGIES) -> dict:
+    """四策略端到端覆盖:循环各策略跑生成段(每策略 48 题 LLM 生成+判分)。
+
+    返回 {strategy: rows}(rows 结构同 run_ch04_faithfulness);原单策略
+    函数口径不变。耗时 ≈ 单策略 × 4,调用方(后台作业)需有缓存兜底。
+    """
+    out = {}
+    for strategy in strategies:
+        print(f"  [faith] strategy={strategy}")
+        out[strategy] = run_ch04_faithfulness(evalset, strategy=strategy)
+    return out
+
+
 def judge_faithfulness(question: str, answer: str, citations: list[dict]) -> dict:
     """主模型自判(拍板 4):逐句核对引用,判「证据里没有」的编造句。返回 {faith, reason}。
 

@@ -75,3 +75,22 @@ def test_job_unknown_404(client):
     """未知 job_id → 404(注册表淘汰后轮询不死循环)。"""
     r = client.get("/api/rag-eval/job/nonexistent")
     assert r.status_code == 404
+
+
+def test_faith_summary_counts():
+    """_faith_summary:faithful/hallucination/no_evidence 计数 + 分桶。"""
+    from app.api.rag_eval_api import _faith_summary
+
+    rows = [
+        {"bucket": "A_policy", "faith": "faithful"},
+        {"bucket": "A_policy", "faith": "hallucination"},
+        {"bucket": "B_model", "faith": "faithful"},
+        {"bucket": "B_model", "faith": "no_evidence"},
+    ]
+    s = _faith_summary(rows)
+    assert s["total"] == 4
+    assert s["faithful"] == 2
+    assert s["hallucination"] == 1
+    assert s["no_evidence"] == 1
+    assert s["by_bucket"]["A_policy"] == {"total": 2, "faithful": 1}
+    assert s["by_bucket"]["B_model"] == {"total": 2, "faithful": 1}

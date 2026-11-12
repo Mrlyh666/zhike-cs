@@ -104,8 +104,11 @@
 <div id="quality-summary" class="q-summary"></div>
 
 <h2>端到端答案覆盖(生成段 faithfulness)</h2>
-<h2>端到端答案覆盖(生成段 faithfulness)</h2>
-<div class="faith-cards" id="faith-cards"><div class="empty">加载中…</div></div>
+<h2>端到端答案覆盖(生成段 faithfulness,四策略 faithful 率)</h2>
+<div class="legend" id="legend-strategies"></div>
+<div id="faith-chart"><div class="empty">加载中…</div></div>
+<div id="quality-names" class="names-row"></div>
+<div id="faith-summary" class="q-summary"></div>
 <div id="faith-list"></div>
 
 <details class="note">
@@ -283,16 +286,54 @@ function chartCoverage(d) {
   }).join("") + `</div>`;
 }
 
+// 端到端答案覆盖:四策略 faithful 率分组柱状图(五组四桶+总体)+ 动态总结
 function renderFaith(d) {
-  const cards = document.getElementById("faith-cards");
+  const chartBox = document.getElementById("faith-chart");
+  const namesBox = document.getElementById("quality-names");
+  const sumBox = document.getElementById("faith-summary");
   const list = document.getElementById("faith-list");
-  if (!d.available) { cards.innerHTML = `<div class="empty">${esc(d.detail || "尚无数据")}</div>`; list.innerHTML = ""; return; }
-  const rate = d.faith_total ? Math.round(d.hallucination / d.faith_total * 100) : 0;
-  cards.innerHTML = [
-    ["✓ 有依据 " + d.faithful, "#e4efd8"],
-    ["✗ 判编造 " + d.hallucination, "#f7dcd6"],
-    ["编造率 " + rate + "%", "#fffaf0"],
-  ].map(([t, bg]) => `<div class="sum-card" style="background:${bg}"><div class="n" style="font-size:18px">${esc(t)}</div></div>`).join("");
+  if (!d.available) { chartBox.innerHTML = `<div class="empty">${esc(d.detail || "尚无数据")}</div>`; sumBox.innerHTML = ""; list.innerHTML = ""; return; }
+  const fbs = d.faith_by_strategy;
+  if (!fbs) {
+    chartBox.innerHTML = `<div class="empty">当前产物无四策略端到端数据(旧版生成),点「重跑评估」生成</div>`;
+    sumBox.innerHTML = ""; list.innerHTML = "";
+    renderFaithLegacy(d, list);
+    return;
+  }
+  const rate = (m, b) => {
+    const s = b ? ((m.by_bucket || {})[b] || {}) : m;
+    return s.total ? s.faithful / s.total : 0;
+  };
+  const groups = [...BUCKETS.map(([b, t]) => [b, t]), ["__overall__", "总体"]];
+  const barsHtml = groups.map(([b, t]) => {
+    const bars = STRATEGY_META.map(([key, , cls]) => {
+      const v = rate(fbs[key] || {}, b === "__overall__" ? null : b);
+      return `<div class="bar-col"><span class="bar-val">${v.toFixed(2)}</span>` +
+        `<div class="bar-rect ${cls}" style="height:${Math.round(v * 100)}%"></div></div>`;
+    }).join("");
+    return `<div class="chart-group"><div class="grp-bars">${bars}</div><div class="bar-name">${esc(t)}</div></div>`;
+  }).join("");
+  chartBox.innerHTML = `<div class="chart">${barsHtml}</div>`;
+  namesBox.innerHTML = "";
+  // 动态总结:总体 faithful 率最优策略 + 基线编造率
+  const best = STRATEGY_META.reduce((a, b) => (rate(fbs[b[0]]) > rate(fbs[a[0]]) ? b : a));
+  const bestR = rate(fbs[best[0]]);
+  const baseHall = fbs.hybrid_rerank ? fbs.hybrid_rerank.hallucination : 0;
+  const baseTotal = fbs.hybrid_rerank ? fbs.hybrid_rerank.total : 0;
+  sumBox.innerHTML = `📊 端到端 <b>faithful 率</b>最优:<b>${esc(best[1])}(${(bestR * 100).toFixed(1)}%)</b>` +
+    `;基线(hybrid_rerank)判编造 ${baseHall}/${baseTotal}(${baseTotal ? Math.round(baseHall / baseTotal * 100) : 0}%)` +
+    `——编造判分为主模型自判,口径偏严,详单见下方摘要与 Langfuse 台账。`;
+  // 判编造条目摘要(基线口径)
+  const rows = d.faith_rows || [];
+  list.innerHTML = rows.length
+    ? `<details class="note"><summary>判编造条目摘要(基线 hybrid_rerank,${rows.length} 条)</summary><div>` +
+      rows.map(r => `<div class="faith-item">✗ [${esc(r.bucket)}] ${esc(r.reason || "(无 reason)")}</div>`).join("") +
+      `</div></details>`
+    : "";
+}
+
+// 旧产物(无 faith_by_strategy)降级:保留计数卡与摘要
+function renderFaithLegacy(d, list) {
   const rows = d.faith_rows || [];
   list.innerHTML = rows.length
     ? `<details class="note"><summary>判编造条目摘要(${rows.length} 条)</summary><div>` +

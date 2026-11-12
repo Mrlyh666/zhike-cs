@@ -46,27 +46,47 @@ def rag_eval_report() -> dict:
     return data
 
 
+def _faith_summary(rows: list[dict]) -> dict:
+    """单策略 faith 行 → 计数摘要(含分桶,供端到端四策略柱状图)。"""
+    faithful = sum(1 for r in rows if r.get("faith") == "faithful")
+    no_ev = sum(1 for r in rows if r.get("faith") == "no_evidence")
+    by_bucket: dict[str, dict] = {}
+    for r in rows:
+        agg = by_bucket.setdefault(r.get("bucket") or "未知", {"total": 0, "faithful": 0})
+        agg["total"] += 1
+        if r.get("faith") == "faithful":
+            agg["faithful"] += 1
+    return {"total": len(rows), "faithful": faithful, "hallucination": len(rows) - faithful - no_ev,
+            "no_evidence": no_ev, "by_bucket": by_bucket}
+
+
 def _run_rag_eval() -> dict:
-    """重跑评估(worker 线程内执行):加载评估集 → 四策略检索 → 生成段判编造 → 落 JSON。"""
-    from evals.run_eval import EVAL_DIR, run_ch04_faithfulness, run_ch04_retrieval
+    """重跑评估(worker 线程内执行):加载评估集 → 四策略检索 → 四策略生成段判编造 → 落 JSON。
+
+    生成段四策略 = 48 题 × 4 次 LLM 生成+判分,耗时约为单策略 4 倍(作业缓存兜底)。
+    """
+    from evals.run_eval import EVAL_DIR, run_ch04_faithfulness_all, run_ch04_retrieval
 
     evalset = json.loads((EVAL_DIR / "ch04_evalset.json").read_text(encoding="utf-8"))
     retrieval = run_ch04_retrieval(evalset)
-    faith_rows = run_ch04_faithfulness(evalset)
-    faithful = sum(1 for r in faith_rows if r.get("faith") == "faithful")
+    faith_all = run_ch04_faithfulness_all(evalset)
+    faith_by_strategy = {s: _faith_summary(rows) for s, rows in faith_all.items()}
+    baseline_rows = faith_all.get("hybrid_rerank", [])
+    hallucinated = [r for r in baseline_rows if r.get("faith") == "hallucination"]
     date_str = datetime.now().strftime("%Y%m%d")
     data = {
         "dataset_size": len(evalset),
         "created_at": datetime.now().isoformat(timespec="seconds"),
         "retrieval": retrieval,  # {strategy: {n, recall@5, recall@10, mrr, by_bucket}}
-        "faith_total": len(faith_rows),
-        "faithful": faithful,
-        "hallucination": len(faith_rows) - faithful,
+        "faith_total": faith_by_strategy.get("hybrid_rerank", {}).get("total", 0),
+        "faithful": faith_by_strategy.get("hybrid_rerank", {}).get("faithful", 0),
+        "hallucination": faith_by_strategy.get("hybrid_rerank", {}).get("hallucination", 0),
+        "faith_by_strategy": faith_by_strategy,  # 端到端四策略:每策略计数摘要(含分桶)
         "faith_rows": [
             {"eval_id": r.get("eval_id"), "bucket": r.get("bucket"),
              "faith": r.get("faith"), "reason": r.get("reason")}
-            for r in faith_rows if r.get("faith") == "hallucination"
-        ],  # 只存判编造条目(摘要),完整答案落 faith_cases 台账
+            for r in hallucinated
+        ],  # 只存基线(hybrid_rerank)判编造条目,完整答案落 faith_cases 台账
     }
     REPORT_DIR.mkdir(parents=True, exist_ok=True)
     (REPORT_DIR / f"ch04_{date_str}.json").write_text(
