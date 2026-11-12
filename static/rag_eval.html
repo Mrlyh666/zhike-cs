@@ -50,6 +50,15 @@
   .bar-name { font-size: 11px; color: #8a6a3c; writing-mode: horizontal-tb; }
   .legend { display: flex; gap: 16px; font-size: 12px; color: #8a6a3c; margin-top: 6px; }
   .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; }
+  /* ── 检索质量区块:tab 切换 + 组名置底 + 总结 ── */
+  .q-tab { border: 1px solid #d9a86a; border-radius: 8px; padding: 3px 10px; cursor: pointer; background: #fffaf0; color: #8a5a10; font-size: 13px; font-family: inherit; margin-left: 6px; }
+  .q-tab:hover { background: #fbe6c8; }
+  .q-tab.active { background: #8a5a10; color: #fff; border-color: #8a5a10; }
+  .names-row { display: flex; gap: 28px; padding: 0 20px; margin-top: -8px; }
+  .names-row .nm { flex: 1; text-align: center; font-size: 12px; font-weight: 700; color: #4e3421; border-left: 1px dashed #e8d5b0; }
+  .names-row .nm:first-child { border-left: none; }
+  .q-summary { background: #fffaf0; border: 1px solid #e0cba4; border-radius: 8px; padding: 8px 12px; font-size: 13px; line-height: 1.7; margin-top: 10px; color: #4e3421; }
+  .q-summary b { color: #8a5a10; }
   /* ── 端到端覆盖 ── */
   .faith-cards { display: flex; gap: 12px; margin-bottom: 10px; }
   .empty { text-align: center; color: #8a6a3c; padding: 24px; }
@@ -86,21 +95,14 @@
 <h2>四策略 × 四桶对照(每格 recall@5 / recall@10 / mrr,行最优绿色)</h2>
 <div id="matrix"><div class="empty">加载中…</div></div>
 
-<h2>四策略对比 · recall@5(按桶分组,总体在最右)</h2>
-<div id="chart-r5"><div class="empty">加载中…</div></div>
+<h2>检索质量评估
+  <span style="float:right" id="quality-tabs"></span></h2>
+<div id="quality-chart"><div class="empty">加载中…</div></div>
+<div id="quality-names" class="names-row"></div>
 <div class="legend" id="legend-strategies"></div>
+<div id="quality-summary" class="q-summary"></div>
 
-<h2>四策略对比 · recall@10</h2>
-<div id="chart-r10"><div class="empty">加载中…</div></div>
-
-<h2>四策略对比 · MRR</h2>
-<div id="chart-mrr"><div class="empty">加载中…</div></div>
-<div class="legend" style="margin-bottom:6px"><span>每组四根柱:pure_dense / pure_bm25 / hybrid / hybrid_rerank(配色同图例),最后一组为四桶总体</span></div>
-
-<h2>证据覆盖: dense vs BM25 分桶 recall@5(互补关系)</h2>
-<div id="chart-coverage"><div class="empty">加载中…</div></div>
-<div class="legend"><span><i style="background:#d9a86a"></i>dense(语义)</span><span><i style="background:#6e9652"></i>bm25(稀疏)</span></div>
-
+<h2>端到端答案覆盖(生成段 faithfulness)</h2>
 <h2>端到端答案覆盖(生成段 faithfulness)</h2>
 <div class="faith-cards" id="faith-cards"><div class="empty">加载中…</div></div>
 <div id="faith-list"></div>
@@ -115,6 +117,7 @@
 function esc(s) { return String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
 function fmtInt(v) { return (typeof v === "number") ? v.toLocaleString("zh-CN") : String(v ?? "-"); }
 const BUCKETS = [["A_policy", "政策"], ["B_model", "型号"], ["C_colloquial", "口语"], ["E_multi", "多约束"]];
+let _lastReport = null;
 
 async function fetchJson(url, ms = 25000) {
   const ctl = new AbortController();
@@ -185,24 +188,92 @@ const STRATEGY_META = [
   ["hybrid_rerank", "hybrid_rerank", "s3", "#8a5a10"],
 ];
 
-// 按指标画分组柱状图:五组(四桶+总体)×四策略,柱高=数值比例
-function chartByMetric(d, metric, boxId) {
-  const box = document.getElementById(boxId);
-  if (!d.available) { box.innerHTML = `<div class="empty">${esc(d.detail || "尚无数据")}</div>`; return; }
-  const strategies = d.retrieval || {};
-  const get = (s, bucket) => {
-    const m = bucket ? ((strategies[s] || {}).by_bucket || {})[bucket] : strategies[s];
-    return (m || {})[metric] ?? 0;
-  };
+// 检索质量区块:四个 tab(recall@5/recall@10/MRR/证据覆盖)共用一张图
+const QUALITY_TABS = [
+  ["recall@5", "recall@5"],
+  ["recall@10", "recall@10"],
+  ["mrr", "MRR"],
+  ["coverage", "证据覆盖"],
+];
+let currentMetric = "recall@5";
+
+function renderQualityTabs() {
+  document.getElementById("quality-tabs").innerHTML = QUALITY_TABS
+    .map(([key, label]) => `<button class="q-tab${key === currentMetric ? " active" : ""}" data-m="${key}">${esc(label)}</button>`)
+    .join("");
+  document.querySelectorAll("#quality-tabs .q-tab").forEach(btn =>
+    btn.addEventListener("click", () => { currentMetric = btn.dataset.m; renderQualityTabs(); renderQuality(); }));
+}
+
+// 画当前 tab 的柱状图:柱区(纯柱) + 组名置底(names-row) + 图下动态总结
+function renderQuality() {
+  const d = _lastReport;
+  const box = document.getElementById("quality-chart");
+  const namesBox = document.getElementById("quality-names");
+  const sumBox = document.getElementById("quality-summary");
+  if (!_lastReport || !_lastReport.available) {
+    box.innerHTML = `<div class="empty">${esc((d && d.detail) || "尚无数据")}</div>`;
+    namesBox.innerHTML = ""; sumBox.innerHTML = ""; return;
+  }
+  const strategies = _lastReport.retrieval || {};
   const groups = [...BUCKETS.map(([b, t]) => [b, t]), ["__overall__", "总体"]];
-  box.innerHTML = `<div class="chart">` + groups.map(([b, t]) => {
-    const bars = STRATEGY_META.map(([key, , cls]) => {
-      const v = get(key, b === "__overall__" ? null : b);
-      return `<div class="bar-col"><span class="bar-val">${v.toFixed(2)}</span>` +
-        `<div class="bar-rect ${cls}" style="height:${Math.round(v * 100)}%"></div></div>`;
+  let barsHtml = "";
+  if (currentMetric === "coverage") {
+    // dense vs bm25 两柱
+    barsHtml = groups.map(([b, t]) => {
+      const dv = (((strategies.pure_dense || {}).by_bucket || {})[b]?.["recall@5"]) ?? (b === "__overall__" ? (strategies.pure_dense || {})["recall@5"] ?? 0 : 0);
+      const bv = (((strategies.pure_bm25 || {}).by_bucket || {})[b]?.["recall@5"]) ?? (b === "__overall__" ? (strategies.pure_bm25 || {})["recall@5"] ?? 0 : 0);
+      return `<div class="chart-group">` +
+        `<div class="bar-col"><span class="bar-val">${dv.toFixed(2)}</span><div class="bar-rect dense" style="height:${Math.round(dv * 100)}%"></div></div>` +
+        `<div class="bar-col"><span class="bar-val">${bv.toFixed(2)}</span><div class="bar-rect bm25" style="height:${Math.round(bv * 100)}%"></div></div></div>`;
     }).join("");
-    return `<div class="chart-group">${bars}<div class="bar-name" style="font-weight:700">${esc(t)}</div></div>`;
-  }).join("") + `</div>`;
+  } else {
+    // 四策略四柱
+    barsHtml = groups.map(([b]) => {
+      const bars = STRATEGY_META.map(([key, , cls]) => {
+        const m = b === "__overall__" ? (strategies[key] || {}) : (((strategies[key] || {}).by_bucket || {})[b] || {});
+        const v = m[currentMetric] ?? 0;
+        return `<div class="bar-col"><span class="bar-val">${v.toFixed(2)}</span>` +
+          `<div class="bar-rect ${cls}" style="height:${Math.round(v * 100)}%"></div></div>`;
+      }).join("");
+      return `<div class="chart-group">${bars}</div>`;
+    }).join("");
+  }
+  box.innerHTML = `<div class="chart">${barsHtml}</div>`;
+  namesBox.innerHTML = groups.map(([, t]) => `<div class="nm">${esc(t)}</div>`).join("");
+  sumBox.innerHTML = summarizeQuality(strategies);
+}
+
+// 图下结果总结:按当前 tab 从数据实时计算
+function summarizeQuality(strategies) {
+  const fmt = (v) => (v ?? 0).toFixed(3);
+  if (currentMetric === "coverage") {
+    let bestB = null, bestGap = 0;
+    for (const [b, t] of BUCKETS) {
+      const dv = (((strategies.pure_dense || {}).by_bucket || {})[b]?.["recall@5"]) ?? 0;
+      const bv = (((strategies.pure_bm25 || {}).by_bucket || {})[b]?.["recall@5"]) ?? 0;
+      if (Math.abs(dv - bv) > bestGap) { bestGap = Math.abs(dv - bv); bestB = { t, dv, bv }; }
+    }
+    return bestB
+      ? `📊 两路互补最明显的是 <b>${esc(bestB.t)}</b> 桶:稠密 ${fmt(bestB.dv)} vs 稀疏 ${fmt(bestB.bv)}(差 ${bestGap.toFixed(3)})——单路检索在该场景各有明显短板,这就是 hybrid 存在的意义。`
+      : "";
+  }
+  const label = QUALITY_TABS.find(([k]) => k === currentMetric)[1];
+  const best = STRATEGY_META.reduce((a, b) => (((strategies[b[0]] || {})[currentMetric] ?? 0) > ((strategies[a[0]] || {})[currentMetric] ?? 0) ? b : a));
+  const bestV = ((strategies[best[0]] || {})[currentMetric] ?? 0);
+  // 找 BM25 与 dense 差距最大的桶(互补洞察)
+  let gapB = null, gap = 0;
+  for (const [b, t] of BUCKETS) {
+    const bv = (((strategies.pure_bm25 || {}).by_bucket || {})[b]?.[currentMetric]) ?? 0;
+    const dv = (((strategies.pure_dense || {}).by_bucket || {})[b]?.[currentMetric]) ?? 0;
+    if (Math.abs(bv - dv) > gap) { gap = Math.abs(bv - dv); gapB = { t, bv, dv }; }
+  }
+  let insight = "";
+  if (gapB) {
+    const winner = gapB.bv > gapB.dv ? "BM25 强在<b>型号/术语</b>" : "dense 强在<b>口语改写</b>";
+    insight = `;单路差距最大在 <b>${esc(gapB.t)}</b> 桶(BM25 ${fmt(gapB.bv)} vs dense ${fmt(gapB.dv)}),${winner}——单路各有短板,hybrid 取长补短`;
+  }
+  return `📊 <b>${esc(label)}</b> 总体最优:<b>${esc(best[1])}(${fmt(bestV)})</b>${insight}。`;
 }
 
 function renderLegend() {
@@ -245,11 +316,10 @@ function renderFaith(d) {
 async function loadReport() {
   try {
     const d = await fetchJson("/api/rag-eval/report");
+    _lastReport = d;
     renderSummary(d); renderMatrix(d); renderLegend();
-    chartByMetric(d, "recall@5", "chart-r5");
-    chartByMetric(d, "recall@10", "chart-r10");
-    chartByMetric(d, "mrr", "chart-mrr");
-    chartCoverage(d); renderFaith(d);
+    renderQualityTabs(); renderQuality();
+    renderFaith(d);
     return d;
   } catch (e) {
     document.getElementById("summary").innerHTML = `<div class="empty">拉取失败:${esc(e.message)}</div>`;
