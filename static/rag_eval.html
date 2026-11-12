@@ -154,7 +154,7 @@ function renderMatrix(d) {
     }).join("") + `</tr>`).join("");
   // 整体最优行也标绿:重画一遍把最优策略整行加 class
   const bestStrategy = names.reduce((a, b) => (strategies[b].mrr > strategies[a].mrr ? b : a), names[0]);
-  const rowsFinal = names.map(s => {
+  const rowsFinal = names.map((s, si) => {
     const isBest = s === bestStrategy;
     return `<tr${isBest ? ' class="best"' : ""}><td>${esc(s)}${isBest ? " ⭐" : ""}</td>` +
       BUCKETS.map(([b], bi) => {
