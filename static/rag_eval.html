@@ -40,6 +40,10 @@
   .bar-rect { width: 100%; border-radius: 4px 4px 0 0; min-height: 2px; }
   .bar-rect.dense { background: #d9a86a; }
   .bar-rect.bm25 { background: #6e9652; }
+  .bar-rect.s0 { background: #d9a86a; }   /* pure_dense 橙 */
+  .bar-rect.s1 { background: #6e9652; }   /* pure_bm25 绿 */
+  .bar-rect.s2 { background: #b98d54; }   /* hybrid 棕 */
+  .bar-rect.s3 { background: #8a5a10; }   /* hybrid_rerank 深金 */
   .bar-rect.r1 { background: #d9a86a; }
   .bar-rect.r2 { background: #b98d54; }
   .bar-val { font-size: 11px; color: #8a5a10; font-weight: 700; }
@@ -82,9 +86,16 @@
 <h2>四策略 × 四桶对照(每格 recall@5 / recall@10 / mrr,行最优绿色)</h2>
 <div id="matrix"><div class="empty">加载中…</div></div>
 
-<h2>四策略整体对比(柱状)</h2>
-<div id="chart-overall"><div class="empty">加载中…</div></div>
-<div class="legend"><span><i style="background:#d9a86a"></i>recall@5</span><span><i style="background:#b98d54"></i>MRR</span></div>
+<h2>四策略对比 · recall@5(按桶分组,总体在最右)</h2>
+<div id="chart-r5"><div class="empty">加载中…</div></div>
+<div class="legend" id="legend-strategies"></div>
+
+<h2>四策略对比 · recall@10</h2>
+<div id="chart-r10"><div class="empty">加载中…</div></div>
+
+<h2>四策略对比 · MRR</h2>
+<div id="chart-mrr"><div class="empty">加载中…</div></div>
+<div class="legend" style="margin-bottom:6px"><span>每组四根柱:pure_dense / pure_bm25 / hybrid / hybrid_rerank(配色同图例),最后一组为四桶总体</span></div>
 
 <h2>证据覆盖: dense vs BM25 分桶 recall@5(互补关系)</h2>
 <div id="chart-coverage"><div class="empty">加载中…</div></div>
@@ -167,19 +178,37 @@ function renderMatrix(d) {
   box.innerHTML = `<table><tr><th>策略 \\ 桶</th>${heads}</tr>${rowsFinal}</table>`;
 }
 
-function chartOverall(d) {
-  const box = document.getElementById("chart-overall");
+const STRATEGY_META = [
+  ["pure_dense", "pure_dense", "s0", "#d9a86a"],
+  ["pure_bm25", "pure_bm25", "s1", "#6e9652"],
+  ["hybrid", "hybrid", "s2", "#b98d54"],
+  ["hybrid_rerank", "hybrid_rerank", "s3", "#8a5a10"],
+];
+
+// 按指标画分组柱状图:五组(四桶+总体)×四策略,柱高=数值比例
+function chartByMetric(d, metric, boxId) {
+  const box = document.getElementById(boxId);
   if (!d.available) { box.innerHTML = `<div class="empty">${esc(d.detail || "尚无数据")}</div>`; return; }
   const strategies = d.retrieval || {};
-  const names = Object.keys(strategies);
-  box.innerHTML = `<div class="chart">` + names.map(s => {
-    const m = strategies[s];
-    const h1 = Math.round((m["recall@5"] ?? 0) * 100), h2 = Math.round((m.mrr ?? 0) * 100);
-    return `<div class="chart-group">` +
-      `<div class="bar-col"><span class="bar-val">${(m["recall@5"] ?? 0).toFixed(2)}</span><div class="bar-rect r1" style="height:${h1}%"></div></div>` +
-      `<div class="bar-col"><span class="bar-val">${(m.mrr ?? 0).toFixed(2)}</span><div class="bar-rect r2" style="height:${h2}%"></div></div>` +
-      `<div class="bar-name">${esc(s)}</div></div>`;
+  const get = (s, bucket) => {
+    const m = bucket ? ((strategies[s] || {}).by_bucket || {})[bucket] : strategies[s];
+    return (m || {})[metric] ?? 0;
+  };
+  const groups = [...BUCKETS.map(([b, t]) => [b, t]), ["__overall__", "总体"]];
+  box.innerHTML = `<div class="chart">` + groups.map(([b, t]) => {
+    const bars = STRATEGY_META.map(([key, , cls]) => {
+      const v = get(key, b === "__overall__" ? null : b);
+      return `<div class="bar-col"><span class="bar-val">${v.toFixed(2)}</span>` +
+        `<div class="bar-rect ${cls}" style="height:${Math.round(v * 100)}%"></div></div>`;
+    }).join("");
+    return `<div class="chart-group">${bars}<div class="bar-name" style="font-weight:700">${esc(t)}</div></div>`;
   }).join("") + `</div>`;
+}
+
+function renderLegend() {
+  document.getElementById("legend-strategies").innerHTML = STRATEGY_META
+    .map(([, name, , color]) => `<span><i style="display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;background:${color}"></i>${esc(name)}</span>`)
+    .join("");
 }
 
 function chartCoverage(d) {
@@ -216,7 +245,11 @@ function renderFaith(d) {
 async function loadReport() {
   try {
     const d = await fetchJson("/api/rag-eval/report");
-    renderSummary(d); renderMatrix(d); chartOverall(d); chartCoverage(d); renderFaith(d);
+    renderSummary(d); renderMatrix(d); renderLegend();
+    chartByMetric(d, "recall@5", "chart-r5");
+    chartByMetric(d, "recall@10", "chart-r10");
+    chartByMetric(d, "mrr", "chart-mrr");
+    chartCoverage(d); renderFaith(d);
     return d;
   } catch (e) {
     document.getElementById("summary").innerHTML = `<div class="empty">拉取失败:${esc(e.message)}</div>`;
