@@ -103,7 +103,7 @@
 <details class="note">
   <summary>评估口径说明(点开)</summary>
   <div>命中 = 召回 chunk_id 命中 ground_truth 任一;MRR = 最优命中名次倒数(全 miss 记 0)。四桶:A_policy 政策 / B_model 型号 / C_colloquial 口语 / E_multi 多约束,桶内嵌难度梯度。<br>
-  端到端裁判 = 主模型自判(逐句引用核对,faith_cases 台账记 judge_model),口径偏严——"建议转人工"类套话也可能判无依据。重跑会更新 JSON 产物与 md 报告,不改变评估口径。</div>
+  重跑会更新 JSON 产物与 md 报告,不改变评估口径。</div>
 </details>
 
 <script>
@@ -132,12 +132,10 @@ function renderSummary(d) {
   for (const s of names) {
     if ((strategies[s].mrr ?? 0) > bestMrr) { bestMrr = strategies[s].mrr; best = s; bestRecall = strategies[s]; }
   }
-  const faithRate = d.faith_total ? Math.round(d.faithful / d.faith_total * 100) + "%" : "—";
   box.innerHTML = [
     ["最优策略", best],
     ["整体 recall@5", bestRecall ? bestRecall["recall@5"].toFixed(3) : "—"],
     ["整体 MRR", bestMrr >= 0 ? bestMrr.toFixed(3) : "—"],
-    ["端到端 faithful", d.faithful + "/" + d.faith_total + " (" + faithRate + ")"],
     ["评估集数量", fmtInt(d.dataset_size) + " 题"],
   ].map(([t, n]) => `<div class="sum-card"><div class="n">${esc(n)}</div><div class="t">${esc(t)}</div></div>`).join("");
   document.getElementById("last-updated").textContent =
