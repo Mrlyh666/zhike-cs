@@ -132,10 +132,12 @@ function renderSummary(d) {
   for (const s of names) {
     if ((strategies[s].mrr ?? 0) > bestMrr) { bestMrr = strategies[s].mrr; best = s; bestRecall = strategies[s]; }
   }
+  const faithRate = d.faith_total ? Math.round(d.faithful / d.faith_total * 100) + "%" : "—";
   box.innerHTML = [
     ["最优策略", best],
     ["整体 recall@5", bestRecall ? bestRecall["recall@5"].toFixed(3) : "—"],
     ["整体 MRR", bestMrr >= 0 ? bestMrr.toFixed(3) : "—"],
+    ["端到端 faithful", d.faithful + "/" + d.faith_total + " (" + faithRate + ")"],
     ["评估集数量", fmtInt(d.dataset_size) + " 题"],
   ].map(([t, n]) => `<div class="sum-card"><div class="n">${esc(n)}</div><div class="t">${esc(t)}</div></div>`).join("");
   document.getElementById("last-updated").textContent =
