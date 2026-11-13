@@ -100,6 +100,9 @@
 <div id="quality-chart"><div class="empty">加载中…</div></div>
 <div id="quality-summary" class="q-summary"></div>
 
+<h2>端到端答案覆盖(生成段 faithfulness,四策略 faithful 率)</h2>
+<div id="faith-chart"><div class="empty">加载中…</div></div>
+
 <details class="note">
   <summary>评估口径说明(点开)</summary>
   <div>命中 = 召回 chunk_id 命中 ground_truth 任一;MRR = 最优命中名次倒数(全 miss 记 0)。四桶:A_policy 政策 / B_model 型号 / C_colloquial 口语 / E_multi 多约束,桶内嵌难度梯度。<br>
@@ -278,12 +281,35 @@ function chartCoverage(d) {
   }).join("") + `</div>`;
 }
 
+// 端到端答案覆盖:四策略 faithful 率分组柱状图(五组四桶+总体)
+function renderFaith(d) {
+  const box = document.getElementById("faith-chart");
+  if (!d.available) { box.innerHTML = `<div class="empty">${esc(d.detail || "尚无数据")}</div>`; return; }
+  const fbs = d.faith_by_strategy;
+  if (!fbs) { box.innerHTML = `<div class="empty">当前产物无四策略端到端数据(旧版生成),点「重跑评估」生成</div>`; return; }
+  const rate = (m, b) => {
+    const s = b ? ((m.by_bucket || {})[b] || {}) : m;
+    return s.total ? s.faithful / s.total : 0;
+  };
+  const groups = [...BUCKETS.map(([b, t]) => [b, t]), ["__overall__", "总体"]];
+  const barsHtml = groups.map(([b, t]) => {
+    const bars = STRATEGY_META.map(([key, , cls]) => {
+      const v = rate(fbs[key] || {}, b === "__overall__" ? null : b);
+      return `<div class="bar-col"><span class="bar-val">${v.toFixed(2)}</span>` +
+        `<div class="bar-rect ${cls}" style="height:${Math.round(v * 100)}%"></div></div>`;
+    }).join("");
+    return `<div class="chart-group"><div class="grp-bars">${bars}</div><div class="bar-name">${esc(t)}</div></div>`;
+  }).join("");
+  box.innerHTML = `<div class="chart">${barsHtml}</div>`;
+}
+
 async function loadReport() {
   try {
     const d = await fetchJson("/api/rag-eval/report");
     _lastReport = d;
     renderSummary(d); renderMatrix(d); renderLegend();
     renderQualityTabs(); renderQuality();
+    renderFaith(d);
     return d;
   } catch (e) {
     document.getElementById("summary").innerHTML = `<div class="empty">拉取失败:${esc(e.message)}</div>`;
