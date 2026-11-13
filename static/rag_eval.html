@@ -61,13 +61,10 @@
   .names-row .nm:first-child { border-left: none; }
   .q-summary { background: #fffaf0; border: 1px solid #e0cba4; border-radius: 8px; padding: 8px 12px; font-size: 13px; line-height: 1.7; margin-top: 10px; color: #4e3421; }
   .q-summary b { color: #8a5a10; }
-  /* ── 端到端覆盖 ── */
-  .faith-cards { display: flex; gap: 12px; margin-bottom: 10px; }
   .empty { text-align: center; color: #8a6a3c; padding: 24px; }
   details.note { background: #fffaf0; border: 2px solid #b98d54; border-radius: 10px; padding: 10px 14px; font-size: 13px; }
   details.note summary { cursor: pointer; color: #8a5a10; font-weight: 700; }
   details.note div { margin-top: 8px; line-height: 1.7; }
-  .faith-item { background: #f7dcd6; border-radius: 8px; padding: 6px 10px; margin: 4px 0; font-size: 12px; }
 </style>
 </head>
 <body>
@@ -102,14 +99,6 @@
 <div class="legend" id="legend-strategies"></div>
 <div id="quality-chart"><div class="empty">加载中…</div></div>
 <div id="quality-summary" class="q-summary"></div>
-
-<h2>端到端答案覆盖(生成段 faithfulness)</h2>
-<h2>端到端答案覆盖(生成段 faithfulness,四策略 faithful 率)</h2>
-<div class="legend" id="legend-strategies"></div>
-<div id="faith-chart"><div class="empty">加载中…</div></div>
-<div id="quality-names" class="names-row"></div>
-<div id="faith-summary" class="q-summary"></div>
-<div id="faith-list"></div>
 
 <details class="note">
   <summary>评估口径说明(点开)</summary>
@@ -289,69 +278,12 @@ function chartCoverage(d) {
   }).join("") + `</div>`;
 }
 
-// 端到端答案覆盖:四策略 faithful 率分组柱状图(五组四桶+总体)+ 动态总结
-function renderFaith(d) {
-  const chartBox = document.getElementById("faith-chart");
-  const namesBox = document.getElementById("quality-names");
-  const sumBox = document.getElementById("faith-summary");
-  const list = document.getElementById("faith-list");
-  if (!d.available) { chartBox.innerHTML = `<div class="empty">${esc(d.detail || "尚无数据")}</div>`; sumBox.innerHTML = ""; list.innerHTML = ""; return; }
-  const fbs = d.faith_by_strategy;
-  if (!fbs) {
-    chartBox.innerHTML = `<div class="empty">当前产物无四策略端到端数据(旧版生成),点「重跑评估」生成</div>`;
-    sumBox.innerHTML = ""; list.innerHTML = "";
-    renderFaithLegacy(d, list);
-    return;
-  }
-  const rate = (m, b) => {
-    const s = b ? ((m.by_bucket || {})[b] || {}) : m;
-    return s.total ? s.faithful / s.total : 0;
-  };
-  const groups = [...BUCKETS.map(([b, t]) => [b, t]), ["__overall__", "总体"]];
-  const barsHtml = groups.map(([b, t]) => {
-    const bars = STRATEGY_META.map(([key, , cls]) => {
-      const v = rate(fbs[key] || {}, b === "__overall__" ? null : b);
-      return `<div class="bar-col"><span class="bar-val">${v.toFixed(2)}</span>` +
-        `<div class="bar-rect ${cls}" style="height:${Math.round(v * 100)}%"></div></div>`;
-    }).join("");
-    return `<div class="chart-group"><div class="grp-bars">${bars}</div><div class="bar-name">${esc(t)}</div></div>`;
-  }).join("");
-  chartBox.innerHTML = `<div class="chart">${barsHtml}</div>`;
-  namesBox.innerHTML = "";
-  // 动态总结:总体 faithful 率最优策略 + 基线编造率
-  const best = STRATEGY_META.reduce((a, b) => (rate(fbs[b[0]]) > rate(fbs[a[0]]) ? b : a));
-  const bestR = rate(fbs[best[0]]);
-  const baseHall = fbs.hybrid_rerank ? fbs.hybrid_rerank.hallucination : 0;
-  const baseTotal = fbs.hybrid_rerank ? fbs.hybrid_rerank.total : 0;
-  sumBox.innerHTML = `📊 端到端 <b>faithful 率</b>最优:<b>${esc(best[1])}(${(bestR * 100).toFixed(1)}%)</b>` +
-    `;基线(hybrid_rerank)判编造 ${baseHall}/${baseTotal}(${baseTotal ? Math.round(baseHall / baseTotal * 100) : 0}%)` +
-    `——编造判分为主模型自判,口径偏严,详单见下方摘要与 Langfuse 台账。`;
-  // 判编造条目摘要(基线口径)
-  const rows = d.faith_rows || [];
-  list.innerHTML = rows.length
-    ? `<details class="note"><summary>判编造条目摘要(基线 hybrid_rerank,${rows.length} 条)</summary><div>` +
-      rows.map(r => `<div class="faith-item">✗ [${esc(r.bucket)}] ${esc(r.reason || "(无 reason)")}</div>`).join("") +
-      `</div></details>`
-    : "";
-}
-
-// 旧产物(无 faith_by_strategy)降级:保留计数卡与摘要
-function renderFaithLegacy(d, list) {
-  const rows = d.faith_rows || [];
-  list.innerHTML = rows.length
-    ? `<details class="note"><summary>判编造条目摘要(${rows.length} 条)</summary><div>` +
-      rows.map(r => `<div class="faith-item">✗ [${esc(r.bucket)}] ${esc(r.reason || "(无 reason)")}</div>`).join("") +
-      `</div></details>`
-    : "";
-}
-
 async function loadReport() {
   try {
     const d = await fetchJson("/api/rag-eval/report");
     _lastReport = d;
     renderSummary(d); renderMatrix(d); renderLegend();
     renderQualityTabs(); renderQuality();
-    renderFaith(d);
     return d;
   } catch (e) {
     document.getElementById("summary").innerHTML = `<div class="empty">拉取失败:${esc(e.message)}</div>`;
