@@ -1,6 +1,6 @@
 # 喵帮忙 · 电商智能客服
 
-> 教学/求职项目 · FastAPI + LangChain + LangGraph + Milvus · 无鉴权
+>求职项目 · FastAPI + LangChain + LangGraph + Milvus · 无鉴权
 
 ---
 
