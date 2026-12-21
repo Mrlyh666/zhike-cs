@@ -58,7 +58,7 @@ Milvus 部署：仓库根 `docker-compose.milvus.yml`（standalone + embedded et
 - `README.md`：项目总览（章节结构/快速开始/CLI 演示/测试/架构边界/文档索引），面向人读。
 
 ## Git 约定
-每章开工先建独立分支（如 `feat/ch03-knowledge-rag`），任务粒度提交（Conventional Commits），收尾终审通过后 FF 合回 main；**分支保留作章节标记**（`ch01-pure-dialogue` / `ch02-tool-calling` / `feat/ch03-knowledge-rag` / `feat/ch04-hybrid-search` / `feat/ch05-workflow-agent` / `feat/ch06-router-refinement` / `feat/ch07-context-layers` / `feat/ch08-collab-guardrails`）。远端 AtomGit：`https://atomgit.com/2601_95863559/mewhelp`（git 认证用 PAT，已存 Windows 凭据管理器，直接 push 即可）。
+每章开工先建独立分支（如 `feat/ch03-knowledge-rag`），任务粒度提交（Conventional Commits），收尾终审通过后 FF 合回 main；**分支保留作章节标记**（`ch01-pure-dialogue` / `ch02-tool-calling` / `feat/ch03-knowledge-rag` / `feat/ch03-kb-console` / `feat/ch04-rag-advanced` / `feat/ch05-workflow-agent` / `feat/ch06-router-refinement` / `feat/ch07-context-layers` / `feat/ch08-plugin-tools` / `feat/ch08-collab-guardrails` / `feat/ch09-csat` / `feat/ch09-langfuse` / `feat/ch10-topic-classifier`）。远端 AtomGit：`https://atomgit.com/2601_95863559/mewhelp`（git 认证用 PAT，已存 Windows 凭据管理器，直接 push 即可）。
 
 ## 维护规则
 项目结构、构建/测试命令、架构边界、开发约定或本文件记录的其他事实发生变化时，必须在同一次改动中同步更新本文件：用当前事实替换过期表述，不逐次追加变更历史。本文件保留当前规则、命令、架构边界和非显然注意事项；详细事故复盘、性能对比、实验过程和已完成迁移记录放入 `docs/` 等有链接的文档，仅在任务相关时读取。不得为控制篇幅而丢弃用户已有规则或静默截断已有指令；如需迁移或删除已有长文件内容，先提出方案并取得用户明确同意。
