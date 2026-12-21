@@ -1,6 +1,5 @@
 # Ch07 T3: 摘要任务(触发+在途守卫+段落上限)
 
-import asyncio
 import pytest
 
 
@@ -9,7 +8,7 @@ def test_summarize_skip_when_in_flight():
     from app.context.summary_task import SummarizeTask
     t = SummarizeTask(1)
     t.in_flight = True
-    asyncio.run(t.trigger(3000, 2000))
+    t.trigger(3000, 2000)
     assert t.in_flight is True  # 未新增 task
 
 
@@ -18,7 +17,7 @@ def test_summarize_trigger_when_not_in_flight():
     from app.context.summary_task import SummarizeTask
     t = SummarizeTask(2)
     assert t.in_flight is False
-    asyncio.run(t.trigger(3000, 2000))
+    t.trigger(3000, 2000)
     assert t.in_flight is True
 
 
@@ -26,7 +25,7 @@ def test_summarize_no_trigger_when_under_budget():
     """层2 没超预算 → 不触发。"""
     from app.context.summary_task import SummarizeTask
     t = SummarizeTask(3)
-    asyncio.run(t.trigger(1000, 2000))
+    t.trigger(1000, 2000)
     assert t.in_flight is False
 
 

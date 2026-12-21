@@ -18,7 +18,7 @@ class SummarizeTask:
         self.conv_id = conv_id
         self.in_flight = SummarizeTask._in_flight.get(conv_id, False)
 
-    async def trigger(self, layer2_tokens: int, layer2_budget: int) -> None:
+    def trigger(self, layer2_tokens: int, layer2_budget: int) -> None:
         """层2超预算且未在途 → 标记在途(摘要实际执行走 run_summary_task)。"""
         if layer2_tokens <= layer2_budget:
             return
