@@ -26,7 +26,7 @@
 ┌─────────────────────────── 用户层 ────────────────────────────┐
 │  聊天页 /(星露谷风,SSE 流式+引用角标+会话侧栏+订单卡片+CSAT)     │
 │  后台: /admin 总览 · /kb 知识库 · /review 飞轮 · /observability │
-│        · /topics 分布 · /acceptance 验收三页(统一吸顶导航)       │
+│        · /rag-eval 评估 · /topics 分布 · /acceptance 三页(吸顶导航) │
 └──────────────┬───────────────────────────────┬───────────────┘
                │ POST /chat (SSE)              │ 旁路批跑
 ┌──────────────▼───────────────┐  ┌────────────▼───────────────┐
@@ -85,13 +85,13 @@ mewhelp/
 │   ├── core/                   # 配置 Settings / get_llm 模型入口 / token 预算倒推
 │   ├── agent/                  # LangGraph: workflow 拓扑 + nodes 节点 + naive_loop(Ch02)
 │   ├── context/                # 三层会话上下文(Ch07): 组装/截短/异步梗概摘要
-│   ├── knowledge/              # 检索(Ch03-04): hybrid_search/嵌入/重排/切块/挖知识/双写
+│   ├── knowledge/              # 检索(Ch03-04): hybrid_search/嵌入/重排/改写/切块/双写/挖知识/faith 台账
 │   ├── tools/                  # 工具系统(Ch08): registry/executor/validate + 内置工具
 │   ├── flywheel/               # 数据飞轮流水线(Ch09): 标准化→LLM 查重→归并
 │   ├── observability/          # Langfuse 自定义回调(fail-open)
 │   ├── topics/                 # 主题分类器(Ch10): 类目表/seed 数据/预标/训练/评测/推理
 │   ├── prompts/                # 各节点 PromptTemplate(system/intent/coref/扩写/飞轮)
-│   ├── api/                    # chat/kb/context/csat/flywheel/mcp_client/observability/tools/topics
+│   ├── api/                    # chat/kb/context/csat/flywheel/mcp_client/observability/rag_eval/tools/topics
 │   ├── db/                     # SQLAlchemy 模型 / 会话 / 落池 / seed
 │   └── schemas/                # pydantic 请求模型
 ├── static/                     # 聊天页 + 后台页(纯静态单文件,统一吸顶导航)
@@ -100,7 +100,7 @@ mewhelp/
 ├── evals/                      # 评估脚本 + 金标样例 + 验收报告
 ├── tests/                      # pytest 全桩(不触真实外部服务)
 ├── mcp_servers/                # 自建 MCP Server(logistics:8901 / aftersales:8902)
-├── migrations/                 # 增量 DDL(ch09 CSAT / ch10 主题表)
+├── migrations/                 # 增量 DDL(ch07 层表 / ch08 审计 / ch09 CSAT+观测 / ch10 主题表)
 ├── data/                       # 知识库源 md / 评估集 / ch10 模型产物(不入库)
 ├── docker-compose.yml          # 应用编排
 ├── docker-compose.langfuse.yml # Langfuse:2 + Postgres
@@ -327,7 +327,7 @@ python -m app.topics.evaluate --threshold 0.2   # 测试集 F1 报告(阈值扫�
 ## 测试
 
 ```bash
-# 全量测试（409 passed + 1 skipped，不需要真实模型端点，全用桩）
+# 全量测试（432 passed + 1 skipped，不需要真实模型端点，全用桩，约 17 分钟）
 pytest
 
 # 意图/指代消解评估（需要 .env 配好真实可用端点）
@@ -345,13 +345,13 @@ python evals/run_ch06_eval.py
 - `app/tools/` 工具系统（registry 注册中心 / executor 执行引擎 / validate 参数校验；内置 query_order / query_product / query_faq + create_ticket，物流/售后经 MCP 动态接入）
 - `app/api/chat.py`：`/chat`（SSE 图管线）、`/tickets`、`/extract`、`/api/tools`（工具清单查看）、`/api/tools/refresh`（MCP 重发现）
 - `app/topics/`：Ch10 六件套（taxonomy 17 类类目表 / seed_demo_data 确定性数据集 / labeling 预标 / train 微调 / evaluate 评测 / service fail-open 推理）；`app/api/topics_api.py` 旁路归类 + 验收三端点
-- 后台页族：`/admin` 总览 + `/kb` 知识库 + `/review` 飞轮审核 + `/observability` 观测成本 + `/topics`、`/acceptance/*` 分类器验收——统一吸顶导航（纯静态单文件，无构建工具）
+- 后台页族：`/admin` 总览 + `/kb` 知识库 + `/review` 飞轮审核 + `/observability` 观测成本 + `/rag-eval` RAG 评估 + `/topics`、`/acceptance/*` 分类器验收——统一吸顶导航（纯静态单文件，无构建工具）
 - Milvus：`docker-compose.milvus.yml`（standalone + embedded etcd + GHCR minio）
 - MySQL 权威源 + Milvus 双写，双写顺序：MySQL pending → embed → Milvus upsert → 回填 done
 
 ## 文档索引
 
-- 需求/规格/计划：`docs/ch0X-{requirements,spec,plan}.md`（X=01–10）
-- 开发日志：`dev-notes/ch0X.md`（X=01–10）
-- 验收报告：`evals/reports/ch0X_acceptance.md`（X=05、06）
+- 需求/规格/计划：`docs/ch0X-*.md`（X=01–10，每章 2–3 件：ch01–05 三件套，ch06 缺 plan，ch07–10 为 plan+spec；另有 ch03-kb-console、ch09a-csat 补充文档与 docs/kb/dig-prompt.md）
+- 开发日志：`dev-notes/ch0X.md`（X=01–10，另有 ch09a-csat.md）
+- 验收报告：`evals/reports/`（ch04_20261030 / ch05_acceptance / ch06_acceptance / ch06_eval）
 - 项目指令：`AGENTS.md`（给 AI 协作者的项目规则）

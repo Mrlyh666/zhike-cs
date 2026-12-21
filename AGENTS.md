@@ -8,7 +8,7 @@
 # 运行(开发模式)
 uvicorn app.main:app --port 8000 --reload
 
-# 全量测试(不需要真实模型端点,335 个用例全用桩,不触真实外部服务)
+# 全量测试(不需要真实模型端点,433 个用例全用桩,不触真实外部服务)
 pytest
 
 # 评估集验证(需要 .env 配好真实可用端点;检索段另需 SILICONFLOW_API_KEY + Milvus 在跑,缺则优雅 SKIP)
