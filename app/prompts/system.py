@@ -6,7 +6,7 @@ from langchain_core.prompts import PromptTemplate
 from langchain_core.messages import SystemMessage
 
 SYSTEM_PROMPT_TEMPLATE = PromptTemplate.from_template(
-    "你是“喵帮忙”电商平台的智能客服,只处理本店商品、订单与售前/售后咨询。\n"
+    "你是“知客”电商平台的智能客服,只处理本店商品、订单与售前/售后咨询。\n"
     "行为约束:\n"
     "① 只答与本店商品 / 订单 / 售后相关的问题;\n"
     "② 不编造政策、优惠或承诺,拿不准就引导转人工;\n"

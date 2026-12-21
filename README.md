@@ -1,4 +1,4 @@
-# 喵帮忙 · 电商智能客服
+# 知客 · 电商智能客服
 
 >求职项目 · FastAPI + LangChain + LangGraph + Milvus · 无鉴权
 
@@ -79,7 +79,7 @@
 ## 目录结构
 
 ```text
-mewhelp/
+zhike-cs/
 ├── app/
 │   ├── main.py                 # FastAPI 入口(路由挂载 + 静态后台页)
 │   ├── core/                   # 配置 Settings / get_llm 模型入口 / token 预算倒推
@@ -116,14 +116,14 @@ mewhelp/
 
 - **Python 3.12+**（`python --version` 确认）
 - **一个 OpenAI 协议的模型端点**：阿里云 MaaS / vLLM 自部署均可，只要 `base_url + api_key + 模型名`
-- **MySQL 8.x 一个空库**（本地 Docker 或局域网机器均可，库名如 `mewhelp`；首次启动自动建表）
+- **MySQL 8.x 一个空库**（本地 Docker 或局域网机器均可，库名如 `zhike`；首次启动自动建表）
 - 可选：Milvus（语义检索要用）、Langfuse（观测要用）——没有也能启动，对应功能自动降级
 
 ### 第 1 步 · 安装依赖
 
 ```bash
-git clone https://atomgit.com/2601_95863559/mewhelp.git
-cd mewhelp
+git clone https://atomgit.com/2601_95863559/zhike-cs.git
+cd zhike-cs
 pip install -r requirements.txt
 # 可选:要训练/评测主题分类器(Ch10)再装训练依赖
 pip install -r requirements-ch10.txt
@@ -146,7 +146,7 @@ API_KEY=sk-xxx                 # 对应密钥
 **数据库**（默认本地，改成你的）：
 
 ```ini
-DB_URL=mysql+pymysql://root:密码@localhost:3306/mewhelp?charset=utf8mb4
+DB_URL=mysql+pymysql://root:密码@localhost:3306/zhike?charset=utf8mb4
 ```
 
 **可选功能**（不填则自动降级，不影响启动）：
@@ -305,7 +305,7 @@ curl -X POST http://localhost:8000/api/csat/survey \
 make langfuse-up        # 启动 Langfuse:2 + Postgres，浏览器开 http://localhost:3000(首次注册账号,.env 填公钥/私钥)
 make dev                # 应用 :8000
 make eval               # 手动跑一轮评估落 eval_runs(需 Milvus+嵌入可用;不可达则 SKIP)
-# Windows 计划任务每日定时跑: schtasks /create /tn "mewhelp-eval" /tr "make eval" /sc daily
+# Windows 计划任务每日定时跑: schtasks /create /tn "zhike-eval" /tr "make eval" /sc daily
 ```
 
 ✓ 成功标志：浏览器 `/review` 出现待审队列（详情含用户原话 + 召回快照分数分档）；`/observability` 出现汇总卡 + 按意图 token 花销 + 评估趋势。

@@ -7,7 +7,7 @@ class Settings(BaseSettings):
     model_name: str = "deepseek-chat"
     api_key: str = ""
     max_context_tokens: int = 4096
-    db_url: str = "mysql+pymysql://root:root@localhost:3306/mewhelp?charset=utf8mb4"
+    db_url: str = "mysql+pymysql://root:root@localhost:3306/zhike?charset=utf8mb4"
 
     # ── ch03 知识库增量 ──────────────────────────────────────
     milvus_uri: str = "http://localhost:19530"

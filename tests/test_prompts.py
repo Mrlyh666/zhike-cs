@@ -12,7 +12,7 @@ def test_system_message_has_role_and_constraints():
     assert "人工" in m.content      # 约束:引导转人工
     assert "中文" in m.content      # 约束:中文回复
     assert "不编造" in m.content    # 约束:不编造政策/优惠/承诺
-    assert "喵帮忙" in m.content    # 平台名
+    assert "知客" in m.content    # 平台名
 
 
 def test_prompt_template_holds_content():
@@ -21,4 +21,4 @@ def test_prompt_template_holds_content():
     from app.prompts.system import SYSTEM_PROMPT_TEMPLATE
 
     assert isinstance(SYSTEM_PROMPT_TEMPLATE, PromptTemplate)
-    assert "喵帮忙" in SYSTEM_PROMPT_TEMPLATE.template
+    assert "知客" in SYSTEM_PROMPT_TEMPLATE.template

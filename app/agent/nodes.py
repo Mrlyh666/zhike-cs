@@ -19,7 +19,7 @@ from app.prompts.coref_prompt import CORE_PROMPT
 from app.prompts.expand_prompt import QUERY_EXPAND_PROMPT
 from app.prompts.intent import INTENT_PROMPT
 
-CHITCHAT_TEXT = "喵~我在喵帮忙,关于商品、订单、售后都可以问我哦!"
+CHITCHAT_TEXT = "您好~我在知客,关于商品、订单、售后都可以问我哦!"
 FALLBACK_TEXT = "抱歉,这个问题我暂时处理不了,已为您记录,建议转人工客服"
 
 # 订单号提取正则(spec R7):SO\d{8,} 或 4-12 位纯数字

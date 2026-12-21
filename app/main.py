@@ -1,4 +1,4 @@
-"""喵帮忙 · 电商智能客服(Ch01 纯对话)FastAPI 入口。"""
+"""知客 · 电商智能客服(Ch01 纯对话)FastAPI 入口。"""
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -55,7 +55,7 @@ async def lifespan(app: FastAPI):
     app.state.mcp_mgr = None
 
 
-app = FastAPI(title="mewhelp", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="zhike-cs", version="0.1.0", lifespan=lifespan)
 app.include_router(router)
 app.include_router(kb_router)
 app.include_router(context_router)

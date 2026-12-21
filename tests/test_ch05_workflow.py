@@ -43,7 +43,7 @@ async def test_chitchat_route_persists_history(monkeypatch):
     with SessionLocal() as s:
         msgs = s.query(Message).filter_by(conversation_id=cid).all()
     assert [m.role for m in msgs] == ["user", "assistant"]
-    assert msgs[1].content == "喵~我在喵帮忙,关于商品、订单、售后都可以问我哦!"
+    assert msgs[1].content == "您好~我在知客,关于商品、订单、售后都可以问我哦!"
 
 
 @pytest.mark.asyncio

@@ -21,7 +21,7 @@ class LangfuseChatCallback(BaseCallbackHandler):
     def __init__(self, public_key: str, secret_key: str, host: str,
                  session_id: str | None = None,
                  metadata: dict | None = None,
-                 user_id: str = "mewhelp"):
+                 user_id: str = "zhike"):
         super().__init__()
         from langfuse import Langfuse
 

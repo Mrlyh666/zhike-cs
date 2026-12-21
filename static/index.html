@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>喵帮忙 · 客服小助手</title>
+<title>知客 · 客服小助手</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=ZCOOL+QingKe+HuangYou&display=swap" rel="stylesheet">
 <style>
@@ -432,7 +432,7 @@
       <button id="menu-btn" title="会话列表">☰</button>
       <div class="avatar">🐱</div>
       <div>
-        <h1>喵帮忙客服小助手</h1>
+        <h1>知客客服小助手</h1>
         <div class="sub">商品 / 订单 / 售后，尽管问喵~</div>
       </div>
       <a href="/kb" id="nav-kb" title="知识库运维台">知识库</a>
@@ -457,7 +457,7 @@ const sendBtn = document.getElementById("send");
 let sessionId = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random()));
 
 // 匿名用户标识:首次访问生成,存 localStorage,后续请求携带(spec 拍板 2)
-const CLIENT_ID_KEY = "mewhelp_client_id";
+const CLIENT_ID_KEY = "zhike_client_id";
 let clientId = localStorage.getItem(CLIENT_ID_KEY);
 if (!clientId) {
   clientId = crypto.randomUUID ? crypto.randomUUID() : "c-" + Date.now() + Math.random();
