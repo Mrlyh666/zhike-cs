@@ -38,3 +38,5 @@ data/ch10/roberta-base/
 data/ch10/*.csv
 data/ch10/train_log.txt
 data/ch10/eval_report.json
+# 评估运行产物(带时间戳的 JSON 报告不入库;人工整理的 .md 报告保留)
+evals/reports/*.json
