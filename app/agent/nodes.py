@@ -84,6 +84,12 @@ async def agent_refund_node(state) -> dict:
     query = (f"订单 {order.get('order_id', '?')}(商品 {order.get('product', '?')})"
              f"状态 {order.get('status', '?')},用户问:能不能退。请根据政策条款判断"
              f"这一单能不能退,给出可否结论与操作指引")
+    w = get_stream_writer()
+    # 退款路径的证据帧:policy_search 的条款已注入模型上下文(模型照标 [n]),
+    # 但 gate 不在退款子流程上,没人发 citations 帧 → 前端 citeItems 为空,
+    # 答案里的 [n] 不可点(2026-12-28 用户报告)。对齐 gate 的发送时机:先于 content。
+    if state.get("refund_policy"):
+        w({"type": "citations", "items": _evidence_items(state["refund_policy"])})
     text, steps, response_messages = await run_agent_loop(
         llm=get_llm(),
         # Ch08: 绑定注册中心只读清单(内置 + MCP);factory 写工具不进清单
@@ -91,7 +97,7 @@ async def agent_refund_node(state) -> dict:
         history=state.get("messages") or [],
         query=query,
         evidence=state.get("refund_policy") or [],
-        writer=get_stream_writer(),
+        writer=w,
         max_steps=settings.max_agent_steps,
         max_output_tokens=settings.max_agent_output_tokens,
         context_budget=settings.max_context_tokens,

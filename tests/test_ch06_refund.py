@@ -272,3 +272,51 @@ async def test_chat_order_select_frame_then_resume(monkeypatch):
         frames2 = [json.loads(l[6:]) for l in r2.text.splitlines()
                    if l.startswith("data: ") and "[DONE]" not in l]
         assert any(f.get("type") == "content" for f in frames2)
+
+
+@pytest.mark.asyncio
+async def test_refund_path_emits_citations_frame(monkeypatch):
+    """退款路径:agent_refund 用 refund_policy 当证据,模型照标 [n],必须发 citations 帧
+    (此前只有 Agent 自调 query_faq 才发,退款答案的 [n] 在前端不可点)。"""
+    from fastapi.testclient import TestClient
+    from langchain_core.messages import AIMessageChunk
+
+    from app.main import app
+
+    class _RefundAgentLLM:
+        def bind_tools(self, tools, **kw):
+            return self
+
+        async def astream(self, messages, **kw):
+            yield AIMessageChunk(content="可以退,依据 [1] 已发货订单可申请退货。")
+
+        async def ainvoke(self, messages, **kw):
+            sys_text = str(messages[0]) if messages else ""
+            if "扩写" in sys_text:
+                return AIMessage(content='{"queries": ["订单1001退款政策"]}')
+            if "指代" in sys_text:
+                return AIMessage(content='{"resolved_query": "这个能退吗", "rewritten_query": "这个能退吗"}')
+            if "分类器" in sys_text:
+                return AIMessage(content='{"intent": "退款退货", "confidence": 0.9}')
+            raise RuntimeError("未知 ainvoke")
+
+    monkeypatch.setattr("app.agent.nodes.get_llm", lambda: _RefundAgentLLM())
+    monkeypatch.setattr("app.agent.nodes.hybrid_search", lambda q, **k: [
+        {"chunk_id": 61, "id": 61, "score": 0.9, "question": "退货政策", "answer": "已发货可退"}])
+
+    with TestClient(app) as cl:
+        r = cl.post("/chat", json={
+            "session_id": "cite1", "message": "已选择订单 1001",
+            "resume_intent": "refund", "resume_order": "1001",
+            "resume_query": "冻干鸡肉粒 1001 能不能退"})
+        frames = [json.loads(l[6:]) for l in r.text.splitlines()
+                  if l.startswith("data: ") and "[DONE]" not in l]
+    cite_frames = [f for f in frames if f.get("type") == "citations"]
+    assert cite_frames, "退款路径必须发 citations 帧,否则答案里的 [n] 前端不可点"
+    items = cite_frames[0]["items"]
+    assert items and items[0]["chunk_id"] == 61
+    assert items[0]["n"] == 1 and items[0]["section_path"] is not None
+    # 帧必须先于 content(前端靠 citeItems 在流式结束后渲染角标)
+    first_content = next(i for i, f in enumerate(frames) if f.get("type") == "content")
+    first_cite = next(i for i, f in enumerate(frames) if f.get("type") == "citations")
+    assert first_cite < first_content
