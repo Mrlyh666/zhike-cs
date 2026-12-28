@@ -618,7 +618,14 @@ function renderCitations(textSpan, fullText, items) {
   textSpan.dataset.cite = JSON.stringify(items);  // 弹层取数源(事件委托读这里)
   textSpan.innerHTML = richInner(fullText).replace(/\[(\d+)\]/g, (_, n) => `<sup class="cite-sup" data-n="${n}">${n}</sup>`);
 }
-function showCitePop(n, items) {
+// 引用弹层全局唯一:同一个小标再点一次=关闭,点别的小标=替换,绝不叠加
+let citePop = null, citePopSup = null;
+function closeCitePop() {
+  if (citePop) { citePop.remove(); citePop = null; citePopSup = null; }
+}
+function showCitePop(n, items, sup) {
+  if (citePop && citePopSup === sup) { closeCitePop(); return; }
+  closeCitePop();
   const it = (items || []).find(x => String(x.n) === String(n));
   const pop = document.createElement("div");
   pop.className = "cite-pop";
@@ -626,8 +633,9 @@ function showCitePop(n, items) {
     ? `<span class="cp-path">📂 ${esc(it.section_path || "(无路径)")} · 来源 #${esc(it.chunk_id)}</span>` +
       `<span class="cp-q">问:${esc(it.question || "(空)")}</span>答:${esc(it.answer || "(空)")}`
     : `来源编号 [${esc(n)}] 未在本次引用列表中。`;
-  pop.addEventListener("click", () => pop.remove());
+  pop.addEventListener("click", closeCitePop);
   document.body.appendChild(pop);
+  citePop = pop; citePopSup = sup || null;
   const r = pop.getBoundingClientRect();
   pop.style.left = Math.max(8, (innerWidth - r.width) / 2) + "px";
   pop.style.top = Math.max(8, innerHeight - r.height - 24) + "px";
@@ -1048,7 +1056,7 @@ chatEl.addEventListener("click", (e) => {
   const sup = e.target.closest(".cite-sup");
   if (!sup) return;
   const span = sup.closest("span[data-cite]");
-  showCitePop(sup.dataset.n, span ? JSON.parse(span.dataset.cite) : null);
+  showCitePop(sup.dataset.n, span ? JSON.parse(span.dataset.cite) : null, sup);
 });
 
 // ── Ch07 会话侧栏:列表 / 切换 / 历史回载 / 新对话 ──────────────
