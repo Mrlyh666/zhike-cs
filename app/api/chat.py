@@ -6,6 +6,7 @@ updates 帧丢弃;checkpointer 读 app.state(生产 AsyncSqliteSaver),测试 fal
 InMemorySaver;断连不存半截回复(C6)。
 /tickets:建工单——用户在前端自选"建工单"后调用,是后端唯一的建单入口(C9)。
 """
+import asyncio
 import json
 import logging
 from uuid import uuid4
@@ -31,6 +32,16 @@ def _sse(obj: dict) -> str:
 
 
 _SSE_DONE = "data: [DONE]\n\n"
+
+
+async def _flush_lf(handler) -> None:
+    """Langfuse flush 挪线程池(fail-open):同步 HTTP 上传直跑循环会卡并发请求。"""
+    if handler is None:
+        return
+    try:
+        await asyncio.to_thread(handler.flush)
+    except Exception:  # noqa: BLE001 —— trace 丢了不能拖垮响应
+        pass
 
 
 @router.get("/health")
@@ -95,7 +106,9 @@ async def chat(req: ChatRequest, request: Request) -> StreamingResponse:
         conversation_id: int | None = None
         _lf_handler = None  # Ch09: 预置,finally 里 flush 需作用域可见
         try:
-            conversation_id = ensure_conversation(sid, req.client_id or "demo")
+            # 同步 DB 调用挪线程池:远程 MySQL 经代理,直连会冻结事件循环
+            conversation_id = await asyncio.to_thread(
+                ensure_conversation, sid, req.client_id or "demo")
         except Exception as e:  # noqa: BLE001 —— DB 故障不硬 500
             yield _sse({"type": "error", "message": f"数据记录暂不可用: {e}"})
 
@@ -136,15 +149,13 @@ async def chat(req: ChatRequest, request: Request) -> StreamingResponse:
                     yield _sse(part)
             yield _SSE_DONE
         except GeneratorExit:
-            if _lf_handler:
-                _lf_handler.flush()  # 断连也要推送已产生的 trace
+            await _flush_lf(_lf_handler)  # 断连也要推送已产生的 trace
             return  # 客户端断连:不存半截回复(C6)
         except Exception as e:
             yield _sse({"type": "error", "message": str(e)})
             yield _SSE_DONE
         finally:
-            if _lf_handler:
-                _lf_handler.flush()  # Ch09: 所有路径(含异常)都推送 trace,否则 intent 元数据丢失
+            await _flush_lf(_lf_handler)  # Ch09: 所有路径(含异常)都推送 trace
             from app.api.observability_api import clear_current_handler
             clear_current_handler()  # Ch09: finally 清理,防残留句柄串到后续请求
 

@@ -12,6 +12,9 @@ if settings.db_url.startswith("sqlite"):
 
     _kwargs = {"poolclass": StaticPool,
                "connect_args": {"check_same_thread": False}}
+else:
+    # 远程 MySQL 经代理访问:陈旧连接重连可能阻塞 30s+,取连接前先探活
+    _kwargs = {"pool_pre_ping": True}
 engine = create_engine(settings.db_url, **_kwargs)
 
 

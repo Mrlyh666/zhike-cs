@@ -8,7 +8,7 @@
 # 运行(开发模式)
 uvicorn app.main:app --port 8000 --reload
 
-# 全量测试(不需要真实模型端点,433 个用例全用桩,不触真实外部服务)
+# 全量测试(不需要真实模型端点,435 个用例全用桩,不触真实外部服务)
 pytest
 
 # 评估集验证(需要 .env 配好真实可用端点;检索段另需 SILICONFLOW_API_KEY + Milvus 在跑,缺则优雅 SKIP)
@@ -27,6 +27,7 @@ Milvus 部署：仓库根 `docker-compose.milvus.yml`（standalone + embedded et
 - `get_llm()` 每次调用都现读 `Settings()`，不做模块级缓存——这是评审定下的，避免测试拿到过期配置；改配置相关代码时勿退回缓存写法。嵌入入口 `app/knowledge/embedding.py` 同约定。
 - 端点可能是阿里云 MaaS 等兼容模式，`MODEL_NAME` 必须与部署上实际存在的模型名一致，否则上游报 `Model not exist`（不是密钥问题）。
 - 流式 chunk：思考模型的推理 chunk `content` 为空，`/chat` 里必须跳过空 chunk 再推送。
+- **事件循环阻塞禁令**（2026-12-28 排障）：async 端点/图节点内的同步 I/O——远程 MySQL、Langfuse flush、`get_llm()` 首构（ChatOpenAI 类级缓存，首构 ~29s）——直接跑在事件循环上会把并发请求整体冻结 30s+。一律 `asyncio.to_thread` 挪走（logging 节点 = `_persist_logging` 同步体 + async 壳）；ChatOpenAI 与 DB 连接在 lifespan 预热（只热身不缓存实例，`get_llm()` 仍每次现读 Settings）；非 sqlite 的 engine 加 `pool_pre_ping`。心跳回归测试 `tests/test_loop_blocking.py`。
 - 嵌入走 SiliconFlow 的 BGE-M3：`SILICONFLOW_API_KEY` / `EMBED_MODEL`(BAAI/bge-m3) / `EMBED_DIM`(1024) 在 `.env`；不可用时抛 `EmbeddingUnavailable`，由调用方降级（见下）。
 
 ## 知识库双写与幂等（易忽略）
@@ -46,6 +47,7 @@ Milvus 部署：仓库根 `docker-compose.milvus.yml`（standalone + embedded et
 - Ch09 数据飞轮：`app/db/pool.py`（落池统一出口，source+召回快照参数）/ `app/flywheel/pipeline.py`（标准化→LLM 查重→归并；process_pending 由 /review 列表接口触发，不在对话链路同步跑）/ `app/knowledge/builder.py add_single_knowledge`（审核通过单条双写，section_path=manual_review）/ `app/api/flywheel_api.py`（/review 后台 API）/ `evals/calibrate_gate.py`（阈值校准，跑评估集定 evidence_confidence_threshold）/ `evals/run_ch09_eval.py`（评估流水线落 eval_runs）/ `app/api/observability_api.py`（Langfuse handler fail-open 工厂 + cost-by-intent + /api/eval/trend）。
 - Ch09a 满意度闭环：`app/api/csat.py`（feedback 状态机 + survey 提交，校验走 pydantic/FastAPI 标准 422）；`csat_surveys` 独立表与 tickets 解耦（ticket_id 可空 FK ON DELETE SET NULL），评分 1-5 只在 API 层校验、模型层不设约束（方便脏数据排查）。
 - Milvus 侧用 **pymilvus ≥2.6 API**：`add_field` 的 datatype 是必传位置参数（`DataType` 枚举，旧 `dtype=` 关键字已失效）；索引显式 **HNSW+COSINE**（pymilvus 自动索引默认 IP，勿退回——`kb_min_score=0.55` 是余弦值）。
+- MilvusClient.search 在 Ch04 起的**双向量字段集合**（vector+sparse）上必须显式 `anns_field="vector"`，否则报 `multiple anns_fields exist`（2026-12-24 排障发现：kb 控制台 A 路与 hybrid 的 dense 兜底曾静默降级）。
 - Milvus `get_collection_stats` 的 row_count 有 growing segment 统计滞后，核对数据量以检索实测为准。
 - System Prompt 用 `PromptTemplate` 管理（`app/prompts/system.py`），评估集 `system_prompt_samples.json` 依赖其行为关键词。
 - 测试约定：`pytest.ini` 已设 `asyncio_mode=auto`、`pythonpath=.`；异步桩要用 async 生成器（曾因同步生成器桩返工）。`tests/conftest.py` 在导入期覆盖 `DB_URL=sqlite://` 与 Ch03 外部服务（`SILICONFLOW_API_KEY=""`、`MILVUS_URI=http://127.0.0.1:1`）——**单测永不触真实外部服务**（.env 有真实 key 时会泄漏，2026-10-28 踩坑）；需要"已配置"场景的用例在各自 fixture 里显式覆盖。Ch05 起图级用例需 autouse 建表 fixture（conftest 只设 DB_URL 不建表，logging 落库前先建表）。

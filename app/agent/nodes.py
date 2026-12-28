@@ -3,6 +3,7 @@
 节点职责(spec §6):每个节点返回 state 片段 + 缓冲一条 trace 行
 {"node","payload"};trace 由 logging 节点统一 flush 落库(C7)。
 """
+import asyncio
 import json
 import re
 
@@ -127,14 +128,15 @@ async def order_inject_node(state) -> dict:
     order_id = state.get("resume_order") or extract_order_id(resolved)
     mode = "resume" if state.get("resume_order") else "extracted"
     if order_id:
-        out["refund_order"] = json.loads(query_order.invoke(order_id))
+        out["refund_order"] = json.loads(
+            await asyncio.to_thread(query_order.invoke, order_id))
         out["needs_order_select"] = False
         out["trace"].append(_trace_row("order_inject", {"mode": mode, "order_id": order_id}))
         return out
     # 缺订单号:选择器
     out["needs_order_select"] = True
     out["refund_order"] = None
-    orders = query_recent_orders()
+    orders = await asyncio.to_thread(query_recent_orders)
     try:
         get_stream_writer()({"type": "order_select",
                              "route": out.get("route", "refund"), "orders": orders})
@@ -400,7 +402,10 @@ async def retrieval_node(state) -> dict:
     citations 帧不在此处发——C13 裁决:发出去无法收回,改由 gate 判定通过后发。
     """
     try:
-        hits = hybrid_search(state["resolved_query"], rerank_fn=rerank)
+        # 同步检索(内部含同步 LLM 扩写/Milvus/重排)挪线程池:直接在循环上跑
+        # 会冻结全服务(2026-12-28 排障:并发请求被卡 30s)
+        hits = await asyncio.to_thread(
+            hybrid_search, state["resolved_query"], rerank_fn=rerank)
     except RetrievalUnavailable:
         hits = []
     # I3 修复:rerank 降级返 RRF 分(~0.016 量级,与 kb_min_score 不同尺度),
@@ -480,7 +485,8 @@ async def gate_node(state) -> dict:
     else:
         w({"type": "content", "text": FALLBACK_TEXT})
         try:
-            add_low_confidence_question(
+            await asyncio.to_thread(
+                add_low_confidence_question,
                 state["resolved_query"], "证据不足", state.get("conversation_id"),
                 source="retrieval_low_conf", retrieved_chunks=evidence)
         except Exception:  # fail-silent:DB 故障不阻塞对话
@@ -561,8 +567,8 @@ async def agent_node(state) -> dict:
 _ROLE_MAP = {"human": "user", "ai": "assistant", "system": "system", "tool": "tool"}
 
 
-async def logging_node(state) -> dict:
-    """日志记录(T6 实装):trace 统一 flush 落库 + messages 落库 + 历史入 State。
+def _persist_logging(state) -> dict:
+    """logging_node 的同步落库体(跑在线程池,不占事件循环)。
 
     所有落库 fail-silent(DB 故障不阻塞对话);trace 行由各节点缓冲到此统一写(C7)。
     """
@@ -580,7 +586,7 @@ async def logging_node(state) -> dict:
     if conversation_id is not None:
         try:
             # turn = 该会话已有 assistant 消息数 + 1
-            with SessionLocal() as session:  # type: ignore[name-defined]
+            with SessionLocal() as session:
                 turn = (
                     session.query(Message)
                     .filter_by(conversation_id=conversation_id, role="assistant")
@@ -606,22 +612,29 @@ async def logging_node(state) -> dict:
                                if getattr(m, "tool_calls", None) else None
                            ),
                            tool_call_id=getattr(m, "tool_call_id", None))
+    return logging_row
+
+
+async def logging_node(state) -> dict:
+    """日志记录(T6 实装):trace 统一 flush 落库 + messages 落库 + 历史入 State。
+
+    同步落库体整体挪线程池(2026-12-28:远程 DB 同步调用会冻结事件循环)。
+    """
+    logging_row = await asyncio.to_thread(_persist_logging, state)
     # Ch07 摘要触发:落库后异步起摘要任务(不阻塞当前轮),fail-silent
-    _maybe_trigger_summary(state)
+    await _maybe_trigger_summary(state)
     return {
         "messages": list(state.get("response_messages") or []),
         "trace": [logging_row],
     }
 
 
-def _maybe_trigger_summary(state) -> None:
+async def _maybe_trigger_summary(state) -> None:
     """层2超预算 → asyncio.create_task 起后台摘要;在途则跳过;异常静默。
 
     层2 消息从 DB 按锚点区间取(State.messages 本轮为空,checkpointer 历史
-    不带消息 id,锚点判定必须用落库消息)。
+    不带消息 id,锚点判定必须用落库消息);DB 读取挪线程池。
     """
-    import asyncio
-
     from app.context.summary_task import SummarizeTask
 
     conversation_id = state.get("conversation_id")
@@ -631,7 +644,7 @@ def _maybe_trigger_summary(state) -> None:
         task = SummarizeTask(conversation_id)
         from app.context.render import _load_messages
 
-        rows = _load_messages(conversation_id)
+        rows = await asyncio.to_thread(_load_messages, conversation_id)
         summary_upto = state.get("summary_upto") or 0
         layer1_from = state.get("layer1_from") or 0
         layer2 = [m for m in rows if summary_upto < m["id"] <= layer1_from]

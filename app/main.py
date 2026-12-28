@@ -46,6 +46,27 @@ async def lifespan(app: FastAPI):
     if mgr._servers:
         await mgr.discover_and_register(registry)
 
+    # 预热对话模型客户端:ChatOpenAI 首构 ~30s(transformers 懒加载 + httpx
+    # 客户端构造),在首个 /chat 的事件循环里做会冻结全服务(2026-12-28 排障)。
+    # 只热身不缓存实例,get_llm() 仍每次现读 Settings()(评审约定)。
+    import asyncio
+
+    from app.core.llm import get_llm
+
+    try:
+        await asyncio.to_thread(get_llm)
+    except Exception:  # noqa: BLE001 —— fail-open:模型起不来让首个请求自己报错
+        pass
+
+    # 预热 DB 连接池:首个 MySQL 连接过代理要 ~30s,在启动期付掉,
+    # 首个 /tickets、/chat 直接复用池中连接(2026-12-28 排障)。
+    from app.db.session import engine
+
+    try:
+        await asyncio.to_thread(lambda: engine.connect().close())
+    except Exception:  # noqa: BLE001 —— fail-open:DB 起不来让调用方自己降级
+        pass
+
     async with AsyncSqliteSaver.from_conn_string("data/checkpoints.db") as saver:
         await saver.setup()
         app.state.checkpointer = saver
