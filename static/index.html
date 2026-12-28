@@ -200,6 +200,33 @@
   }
   .handoff-btn:disabled { cursor: not-allowed; opacity: .45; }
   .handoff-note { font-size: 12px; color: #8a6a3c; }
+  /* 建工单页内模态:替代 window.prompt(原生弹窗被浏览器"阻止更多对话框"拦截时静默返回 null) */
+  .tk-overlay {
+    position: fixed; z-index: 100; inset: 0;
+    background: rgba(62, 44, 25, .45);
+    display: flex; align-items: center; justify-content: center;
+  }
+  .tk-dlg {
+    width: min(380px, calc(100vw - 32px));
+    background: #fffaf0; border: 3px solid #b98d54; border-radius: 12px;
+    padding: 18px; box-shadow: 0 6px 0 rgba(0,0,0,.25);
+  }
+  .tk-title { font-size: 15px; font-weight: 700; color: #6b4c1e; margin-bottom: 10px; }
+  .tk-label { font-size: 13px; color: #5d4630; margin-bottom: 6px; }
+  .tk-text {
+    width: 100%; box-sizing: border-box; height: 72px; resize: vertical;
+    border: 2px solid #b98d54; border-radius: 8px; padding: 8px;
+    font-family: inherit; font-size: 13px; margin-bottom: 12px;
+  }
+  .tk-actions { display: flex; gap: 10px; justify-content: flex-end; }
+  .tk-ok, .tk-cancel {
+    padding: 6px 16px; border-radius: 6px; border: 2px solid #4e3421;
+    cursor: pointer; font-family: inherit; font-size: 13px;
+  }
+  .tk-ok { background: #4a7c59; color: #fff; }
+  .tk-ok:disabled { opacity: .45; cursor: not-allowed; }
+  .tk-cancel { background: transparent; color: #5d4630; }
+  .tk-err { font-size: 12px; color: #c0392b; margin-bottom: 8px; }
   .ticket-preview-card {
     margin-top: 8px; padding: 12px; border: 1.5px solid #d4a853;
     border-radius: 10px; background: #fffaf0; max-width: 320px;
@@ -368,6 +395,7 @@
   #conv-list::-webkit-scrollbar-track { background: var(--wood-dark); }
   #conv-list::-webkit-scrollbar-thumb { background: var(--orange); border: 2px solid var(--wood-dark); }
   .conv-item {
+    flex: none; /* 列表是纵向 flex:默认 flex-shrink 会把卡片压扁裁字,必须禁止收缩让 #conv-list 正常滚 */
     border: 2px solid var(--wood-dark); border-radius: 10px; padding: clamp(9px, 1.1vw, 14px) clamp(10px, 1.2vw, 15px);
     background: rgba(245,238,218,.85); cursor: pointer; font-size: clamp(13px, 1.05vw, 14.5px);
     line-height: 1.55; overflow: hidden;
@@ -497,7 +525,8 @@ function addBubble(role, text = "") {
   row.className = "row " + role;
   const bubble = document.createElement("div");
   bubble.className = "bubble";
-  bubble.textContent = text;
+  if (role === "user") bubble.textContent = text;  // 用户输入原样显示,不做任何 HTML 化
+  else renderRich(bubble, text);                   // 模型/系统文本走安全富文本(仅粗体)
   // 气泡时间戳:hover 显示(纯前端记录,不依赖后端)
   const now = new Date();
   bubble.dataset.time = now.toTimeString().slice(0, 5);
@@ -515,7 +544,7 @@ function typeInto(bubble, fullText, onDone) {
     if (shown >= fullText.length) { onDone(); return; }
     const step = Math.max(1, Math.ceil(fullText.length / 120));
     shown = Math.min(fullText.length, shown + step);
-    bubble.textContent = fullText.slice(0, shown);
+    renderRich(bubble, fullText.slice(0, shown));
     smartScroll();
     setTimeout(tick, 18);
   })();
@@ -576,10 +605,18 @@ function esc(s) {
     { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]
   ));
 }
+// 模型输出按"纯文本 + 仅粗体"安全渲染:先整体转义,再只注入 <strong> 一个标签,
+// 注入面人工可控(与 renderCitations 的"先转义再替换"同一安全模式)
+function richInner(text) {
+  return esc(text).replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>");
+}
+function renderRich(el, text) {
+  el.innerHTML = richInner(text);
+}
 function renderCitations(textSpan, fullText, items) {
   if (!items || !items.length) return;
   textSpan.dataset.cite = JSON.stringify(items);  // 弹层取数源(事件委托读这里)
-  textSpan.innerHTML = esc(fullText).replace(/\[(\d+)\]/g, (_, n) => `<sup class="cite-sup" data-n="${n}">${n}</sup>`);
+  textSpan.innerHTML = richInner(fullText).replace(/\[(\d+)\]/g, (_, n) => `<sup class="cite-sup" data-n="${n}">${n}</sup>`);
 }
 function showCitePop(n, items) {
   const it = (items || []).find(x => String(x.n) === String(n));
@@ -702,25 +739,11 @@ function renderHandoff(bubble, options) {
         row.appendChild(note);
         addBubble("ai", "您好,我是客服小猫,请问有什么可以帮您的?");
       } else {
-        // 建工单:弹确认框(默认描述 = 最近一轮用户消息,可编辑)→ POST /tickets
+        // 建工单:页内模态确认框(原生 window.prompt 会被浏览器"阻止更多对话框"
+        // 静默拦截成 null,表现为点了没弹窗)→ POST /tickets
         const lastUser = [...chatEl.querySelectorAll(".row.user .bubble")]
           .at(-1)?.textContent?.trim() || "";
-        const desc = window.prompt("工单描述(可编辑):", lastUser || "用户建单请求");
-        if (desc === null) { // 取消:解锁,允许重试或改点另一个
-          row.querySelectorAll(".handoff-btn").forEach(b => b.disabled = false);
-          return;
-        }
-        const res = await fetch("/tickets", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ session_id: sessionId, description: desc,
-                                 ticket_type: "after_sales" }),
-        });
-        const body = await res.json();
-        const note = document.createElement("span");
-        note.className = "handoff-note";
-        note.textContent = "工单已创建:#" + body.ticket_no;
-        row.appendChild(note);
+        openTicketDialog(row, lastUser || "用户建单请求");
       }
     });
     return btn;
@@ -728,6 +751,62 @@ function renderHandoff(bubble, options) {
   if (options.includes("human")) row.appendChild(make("🧑💻 转人工", "human"));
   if (options.includes("ticket")) row.appendChild(make("🎫 建工单", "ticket"));
   bubble.appendChild(row);
+}
+
+// Ch05 建工单确认:页内模态(替代 window.prompt——原生弹窗被浏览器拦截时静默失效)
+function openTicketDialog(row, defaultDesc) {
+  const overlay = document.createElement("div");
+  overlay.className = "tk-overlay";
+  overlay.innerHTML =
+    `<div class="tk-dlg" role="dialog" aria-modal="true" aria-label="建工单">` +
+    `<div class="tk-title">🎫 建工单</div>` +
+    `<div class="tk-label">工单描述(可编辑):</div>` +
+    `<textarea class="tk-text"></textarea>` +
+    `<div class="tk-actions">` +
+    `<button class="tk-cancel">取消</button>` +
+    `<button class="tk-ok">确认建单</button>` +
+    `</div></div>`;
+  const ta = overlay.querySelector(".tk-text");
+  ta.value = defaultDesc;
+  const close = () => overlay.remove();
+  const cancel = () => { // 取消:解锁,允许重试或改点另一个
+    close();
+    row.querySelectorAll(".handoff-btn").forEach(b => b.disabled = false);
+  };
+  overlay.querySelector(".tk-cancel").addEventListener("click", cancel);
+  overlay.addEventListener("click", e => { if (e.target === overlay) cancel(); });
+  overlay.addEventListener("keydown", e => { if (e.key === "Escape") cancel(); });
+  overlay.querySelector(".tk-ok").addEventListener("click", async () => {
+    const desc = ta.value.trim() || defaultDesc;
+    const okBtn = overlay.querySelector(".tk-ok");
+    okBtn.disabled = true;
+    try {
+      const res = await fetch("/tickets", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ session_id: sessionId, description: desc,
+                               ticket_type: "after_sales" }),
+      });
+      const body = await res.json();
+      if (!res.ok || !body.ticket_no) throw new Error("bad ticket response");
+      close();
+      const note = document.createElement("span");
+      note.className = "handoff-note";
+      note.textContent = "工单已创建:#" + body.ticket_no;
+      row.appendChild(note);
+    } catch (e) {
+      okBtn.disabled = false;
+      let err = overlay.querySelector(".tk-err");
+      if (!err) {
+        err = document.createElement("div");
+        err.className = "tk-err";
+        overlay.querySelector(".tk-actions").before(err);
+      }
+      err.textContent = "建单失败,请稍后再试";
+    }
+  });
+  document.body.appendChild(overlay);
+  ta.focus();
 }
 
 // Ch08:建单预览卡片——工单类型+问题描述+确认/取消两按钮
@@ -753,7 +832,7 @@ function renderTicketPreview(bubble, preview) {
     b.appendChild(ts);
     let txt = "";
     try {
-      txt = await streamChat("", (d) => { txt += d; ts.textContent = txt; smartScroll(); },
+      txt = await streamChat("", (d) => { txt += d; renderRich(ts, txt); smartScroll(); },
         () => {}, (f) => { if (f.ticketPreview) renderTicketPreview(b, f.ticketPreview); }, { ticket: "confirm" });
       if (!txt.trim()) ts.textContent = "已提交，处理中…";
     } catch (e) {
@@ -769,7 +848,7 @@ function renderTicketPreview(bubble, preview) {
     b.appendChild(ts);
     let txt = "";
     try {
-      txt = await streamChat("", (d) => { txt += d; ts.textContent = txt; smartScroll(); },
+      txt = await streamChat("", (d) => { txt += d; renderRich(ts, txt); smartScroll(); },
         () => {}, (f) => { if (f.ticketPreview) renderTicketPreview(b, f.ticketPreview); }, { ticket: "cancel" });
       if (!txt.trim()) ts.textContent = "已取消";
     } catch (e) {
@@ -812,8 +891,10 @@ function renderOrderCards(bubble, frame) {
       acursor.className = "typing";
       acursor.textContent = "…";
       atextSpan.appendChild(acursor);
+      let afull = "";
       await streamChat("已选择订单 " + order.order_id, (delta) => {
-        atextSpan.textContent += delta;
+        afull += delta;
+        renderRich(atextSpan, afull);
         atextSpan.appendChild(acursor);
         smartScroll();
       }, () => {}, () => {}, resumeData);
@@ -908,7 +989,7 @@ form.addEventListener("submit", async (e) => {
   try {
     const streamError = await streamChat(message, (delta) => {
       full += delta;
-      textSpan.textContent = full;
+      renderRich(textSpan, full);
       textSpan.appendChild(cursor);
       smartScroll();
     }, (toolName) => {
