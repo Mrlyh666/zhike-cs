@@ -5,7 +5,11 @@ T0 的 naive_loop 是教学物;这里是流式 + 停止条件 + 证据注入的�
 - 空 content 推理块跳过后再推送(思考模型坑,Ch01 教训)
 - tool_call_chunks 碎片用 AIMessageChunk 相加重组(Ch02 教训)
 - 中间消息只存局部变量,不写 State(C6:断连半截回复不存)
+- query_faq 命中 → 证据块注入 + citations 帧(Ch04 语义;Ch05 重构把 citations 收敛到
+  gate 节点时弄丢了 business/fallback 路由的这份机制,2026-12-24 排障恢复)
 """
+import json
+
 from langchain_core.messages import (
     AIMessage,
     AIMessageChunk,
@@ -100,6 +104,7 @@ async def run_agent_loop(
 
     ctx_logger = _get_ctx_logger()
     steps: list[dict] = []
+    evidence_items: list[dict] = []  # Ch04 语义:单轮只取首个命中的 query_faq 作证据源
     response_messages: list = [HumanMessage(content=query)]
     used_tokens = 0
     final_text = ""
@@ -156,6 +161,18 @@ async def run_agent_loop(
                 ToolMessage(content=result, tool_call_id=tc["id"])
             )
             steps.append({"name": tc["name"], "args": tc["args"]})
+            # Ch04 生成质控(恢复):Agent 自调 query_faq 的结果也作为证据——注入引用规则
+            # +交错证据块(模型据此标 [n])并发 citations 帧。knowledge 路由的证据已由
+            # gate 注入并发过 citations,这里跳过,避免双证据源的 [n] 编号打架。
+            if tc["name"] == "query_faq" and not evidence and not evidence_items:
+                try:
+                    data = json.loads(result)
+                except ValueError:  # 非 JSON(工具错误等)按无证据处理
+                    data = None
+                if data and data.get("found") and data.get("faqs"):
+                    block, evidence_items = build_evidence_block(data["faqs"])
+                    messages.append(SystemMessage(content=_REPLY_RULES + block))
+                    writer({"type": "citations", "items": evidence_items})
         used_tokens += len(step_text) // 4
         if used_tokens > max_output_tokens:  # token 控制停止条件
             final_text = step_text

@@ -3,6 +3,7 @@
 契约保持(Ch02):入参 keyword,返回 JSON。命中 {"found":true,"faqs":[...]}(faqs 项 Ch04 扩展
 score/chunk_id/section_path);无命中 {"found":false};DB 故障 {"found":false,"error":...}。
 拒答口径:全部命中分低于 kb_min_score(作用于 rerank 后分,spec 拍板 7)→ found=false,不入池。
+改写版检索不可用(嵌入接口拒收改写输出等)时先用原 query 重试一次,仍失败才降级 LIKE。
 """
 import json
 from typing import Any
@@ -44,18 +45,28 @@ def _like_fallback(keyword: str) -> str:
         return _to_json({"found": False, "error": "faq 查询失败"})
 
 
+def _hybrid_or_raise(query: str) -> list[dict]:
+    """hybrid+rerank 一把抓;RRF 降级分不可撞阈值,按检索不可用向上抛(调用方统一降级)。"""
+    hits = hybrid_search(query, rerank_fn=rerank)
+    if any(h.get("score_is_rrf") for h in hits):
+        raise RetrievalUnavailable("rerank 降级,RRF 分不可用阈值过滤")
+    return hits
+
+
 @tool
 def query_faq(keyword: str) -> str:
     """根据关键词检索常见问题(FAQ),返回最相关的若干条问答。"""
     try:
         rewritten = rewrite_query(keyword)  # fail-open:失败回退原 query
         try:
-            hits = hybrid_search(rewritten, rerank_fn=rerank)
-            if any(h.get("score_is_rrf") for h in hits):
-                # rerank 降级 → score 是 RRF 分,与 kb_min_score 不同尺度,拿它撞阈值会把
-                # "重排故障"误判成"没有相关 FAQ":按检索不可用走 LIKE 保底(契约一致)。
-                # (raise 需在内层 try 内,才能被下方 except 捕获走 LIKE,而非外层兜底)
-                raise RetrievalUnavailable("rerank 降级,RRF 分不可用阈值过滤")
+            try:
+                hits = _hybrid_or_raise(rewritten)
+            except RetrievalUnavailable:
+                if rewritten == keyword:
+                    raise
+                # 改写输出可能携带嵌入接口拒收的怪字符(实测 400 code 20015),
+                # 原 query 通常可嵌入:重试一次,仍失败才降级 LIKE
+                hits = _hybrid_or_raise(keyword)
         except RetrievalUnavailable:
             # 混合检索不可用(嵌入未配置 / Milvus 宕机 / rerank 降级):降级 LIKE,契约不变
             return _like_fallback(keyword)

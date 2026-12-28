@@ -1,16 +1,22 @@
 """嵌入客户端:SiliconFlow OpenAI 兼容接口的 BGE-M3(1024 维,spec 拍板 2)。
 
 - 未配置 SILICONFLOW_API_KEY → 抛 EmbeddingUnavailable("嵌入服务未配置"),调用方转错误路径;
+- 输入先清洗(去控制字符/零宽字符),清洗后为空抛 EmbeddingUnavailable;
 - 批量调用,返回与输入同序的向量,逐条校验维度 == embed_dim;
 - 瞬时失败(429 限流 / 5xx / 网络错误)重试 1 次后仍失败则抛;其余 4xx(401/400 等)立即抛错(不可重试);
 - 错误信息只含状态码与响应体摘要,永不包含 API key。
 """
+import re
+
 import httpx
 
 from app.core.config import Settings
 
 EMBEDDINGS_URL = "https://api.siliconflow.cn/v1/embeddings"
 _TIMEOUT_SECONDS = 30.0
+# LLM 改写输出可能携带控制字符/零宽字符,原样送嵌入接口会被 400 拒收(code 20015,
+# 2026-12-24 排障实测);\t\n\r 之外的控制字符与零宽字符一律剔除(\t\n\r 文档正文合法保留)
+_BAD_EMBED_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f­-⁯​-‏  ﻿]")
 
 
 class EmbeddingUnavailable(RuntimeError):
@@ -30,7 +36,10 @@ def embed_texts(texts: list[str], *, client: httpx.Client | None = None) -> list
     if not s.siliconflow_api_key:
         raise EmbeddingUnavailable("嵌入服务未配置")
 
-    payload = {"model": s.embed_model, "input": texts, "encoding_format": "float"}
+    cleaned = [_sanitize(t) for t in texts]
+    if any(not t for t in cleaned):
+        raise EmbeddingUnavailable("嵌入输入清洗后为空")
+    payload = {"model": s.embed_model, "input": cleaned, "encoding_format": "float"}
     headers = {"Authorization": f"Bearer {s.siliconflow_api_key}"}
     own_client = client is None
     http = client or httpx.Client(timeout=_TIMEOUT_SECONDS)
@@ -45,6 +54,11 @@ def embed_texts(texts: list[str], *, client: httpx.Client | None = None) -> list
 def embed_query(text: str, *, client: httpx.Client | None = None) -> list[float]:
     """单条嵌入:embed_texts 的便捷封装。BGE-M3 无 query/document 前缀区分,统一按 document 编码。"""
     return embed_texts([text], client=client)[0]
+
+
+def _sanitize(text: str) -> str:
+    """剔除嵌入接口拒收的不可见字符;清洗后为空由 embed_texts 抛 EmbeddingUnavailable 走降级。"""
+    return _BAD_EMBED_CHARS.sub("", text or "").strip()
 
 
 def _post_with_retry(http: httpx.Client, headers: dict, payload: dict) -> httpx.Response:

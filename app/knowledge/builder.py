@@ -150,6 +150,8 @@ class MilvusKB:
         res = client.search(
             self.COLLECTION,
             data=[query_vec],
+            anns_field="vector",  # Ch04 起集合有 vector+sparse 双向量字段,不指名 Milvus 直接拒收
+            search_params={"metric_type": "COSINE"},
             limit=top_k,
             output_fields=["id", "category", "content_type"],
         )
