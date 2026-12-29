@@ -589,6 +589,7 @@ async function streamChat(message, onDelta, onTool, onFrame, resumeData) {
           else if (obj.type === "handoff") onFrame({ handoff: obj.options });
           else if (obj.type === "order_select") onFrame({ orderSelect: obj });  // Ch06:退款选择器帧
           else if (obj.type === "ticket_preview") onFrame({ ticketPreview: obj });  // Ch08:建单预览卡片
+          else if (obj.type === "ticket_created") onFrame({ ticketCreated: obj.ticket_no });  // Ch09a:建单成功,挂反馈按钮
           else if (obj.type === "error") streamError = obj.message;  // 新错误帧
           else if (obj.type === "content") onDelta(obj.text);          // Ch05:type=content 帧(旧:裸 content 键)
           else if (obj.content) onDelta(obj.content);                  // 兼容旧帧
@@ -840,9 +841,14 @@ function renderTicketPreview(bubble, preview) {
     b.appendChild(ts);
     let txt = "";
     try {
+      let tno = null;
       txt = await streamChat("", (d) => { txt += d; renderRich(ts, txt); smartScroll(); },
-        () => {}, (f) => { if (f.ticketPreview) renderTicketPreview(b, f.ticketPreview); }, { ticket: "confirm" });
+        () => {}, (f) => {
+          if (f.ticketPreview) renderTicketPreview(b, f.ticketPreview);
+          if (f.ticketCreated !== undefined) tno = f.ticketCreated;  // Ch09a:结构化工单号
+        }, { ticket: "confirm" });
       if (!txt.trim()) ts.textContent = "已提交，处理中…";
+      addFeedback(b, tno);  // 建单气泡挂 👍/👎(tno 为 null 时 addFeedback 自行跳过)
     } catch (e) {
       b.classList.add("error-bubble");
       ts.textContent = "提交失败:" + e.message;
@@ -994,6 +1000,7 @@ form.addEventListener("submit", async (e) => {
 
   let full = "";
   let citeItems = null;
+  let turnTicketNo = null;  // Ch09a:本轮回传的工单号(结构化帧),反馈按钮优先用它
   try {
     const streamError = await streamChat(message, (delta) => {
       full += delta;
@@ -1014,6 +1021,7 @@ form.addEventListener("submit", async (e) => {
       if (frame.handoff) renderHandoff(bubble, frame.handoff);
       if (frame.orderSelect) renderOrderCards(bubble, frame.orderSelect);  // Ch06:退款选择器
       if (frame.ticketPreview) renderTicketPreview(bubble, frame.ticketPreview);  // Ch08:建单预览
+      if (frame.ticketCreated !== undefined) turnTicketNo = frame.ticketCreated;  // Ch09a
     });
     cursor.remove();
     badgeRow.querySelectorAll(".tool-badge").forEach(c => {
@@ -1035,8 +1043,8 @@ form.addEventListener("submit", async (e) => {
         refundBtn.addEventListener("click", () => showRefundForm(sessionState.lastSelectedOrder));
         bubble.appendChild(refundBtn);
       }
-      const m2 = full.match(/工单 (\d+)/);
-      addFeedback(bubble, m2 ? Number(m2[1]) : null);
+      const m2 = full.match(/工单 (\d+)/);  // 历史回退:旧消息无结构化帧时猜文本
+      addFeedback(bubble, turnTicketNo !== null ? turnTicketNo : (m2 ? Number(m2[1]) : null));
     }
   } catch (err) {
     cursor.remove();

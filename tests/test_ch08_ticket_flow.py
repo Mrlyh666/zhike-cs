@@ -185,3 +185,40 @@ async def test_ticket_cancel_no_ticket_denied_audit():
         audit = session.query(ToolAuditLog).filter_by(tool_name="create_ticket").first()
     assert audit is not None
     assert audit.status == "blocked"
+
+
+async def test_ticket_confirm_emits_ticket_created_frame():
+    """resume=confirm → custom 流应有 ticket_created 帧(前端挂 👍/👎 不靠正则猜文本)。"""
+    from app.agent.workflow import build_workflow
+    from langgraph.checkpoint.memory import InMemorySaver
+    from langgraph.types import Command
+
+    intent_json = json.dumps({"intent": "建工单", "confidence": 0.95, "resolved_query": "帮我建个工单,商品有质量问题"})
+    check_json = json.dumps({
+        "complete": True, "ticket_type": "商品问题", "description": "商品有质量问题",
+    })
+
+    g = build_workflow(checkpointer=InMemorySaver())
+    cfg = {"configurable": {"thread_id": "t6-frame"}}
+
+    import app.core.llm as llm_mod
+    import app.agent.nodes as nodes_mod
+    orig = llm_mod.get_llm
+    stub = _make_dual_stub(intent_json, check_json)
+    llm_mod.get_llm = lambda: stub
+    nodes_mod.get_llm = lambda: stub
+    frames = []
+    try:
+        await g.ainvoke(
+            {"raw_message": "帮我建个工单,商品有质量问题", "conversation_id": None},
+            cfg,
+        )
+        async for frame in g.astream(Command(resume={"action": "confirm"}), cfg, stream_mode="custom"):
+            frames.append(frame)
+    finally:
+        llm_mod.get_llm = orig
+
+    created = [f for f in frames if isinstance(f, dict) and f.get("type") == "ticket_created"]
+    types = [f.get("type") if isinstance(f, dict) else type(f).__name__ for f in frames]
+    assert created, f"confirm 应发 ticket_created 帧,实际帧类型: {types}"
+    assert isinstance(created[0].get("ticket_no"), int) and created[0]["ticket_no"] > 0

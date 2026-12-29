@@ -810,6 +810,9 @@ async def ticket_confirm_node(state) -> dict:
             ticket_no = ""
         reply = f"工单 {ticket_no} 已创建,我们会尽快处理" if ticket_no else "工单已创建"
         writer({"type": "content", "text": reply})
+        if ticket_no:
+            # Ch09a:结构化工单号帧——前端挂 👍/👎 不靠正则猜文本
+            writer({"type": "ticket_created", "ticket_no": int(ticket_no)})
         return {"agent_text": reply, "ticket_preview": None}
     else:
         # cancel: 审计 blocked
