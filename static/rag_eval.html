@@ -23,6 +23,10 @@
   .sum-card .n { font-size: 22px; font-weight: 700; color: #8a5a10; font-variant-numeric: tabular-nums; }
   .sum-card .t { font-size: 12px; color: #8a6a3c; }
   .last-updated { color: #8a6a3c; font-size: 12px; margin-bottom: 4px; }
+  /* ── 模型角色条(裁判/重排/嵌入) ── */
+  .model-strip { display: flex; gap: 8px; flex-wrap: wrap; margin: 4px 0 10px; font-size: 12px; }
+  .model-strip .chip { background: #fffaf0; border: 1px solid #d9a86a; border-radius: 6px; padding: 3px 10px; color: #4e3421; }
+  .model-strip .chip b { color: #8a5a10; }
   .btn { border: 1px solid #d9a86a; border-radius: 8px; padding: 5px 12px; cursor: pointer; background: #fffaf0; color: #8a5a10; font-family: inherit; }
   .btn:hover { background: #fbe6c8; }
   .btn:disabled { opacity: .5; cursor: not-allowed; }
@@ -89,6 +93,7 @@
 <h1>📋 RAG 评估
   <button class="btn" id="rerun" style="margin-left:14px" title="重跑 48 题四策略评估(分钟级,后台作业)">▶ 重跑评估</button></h1>
 <div class="last-updated" id="last-updated"></div>
+<div class="model-strip" id="model-strip" style="display:none"></div>
 <div class="summary" id="summary"><div class="sum-card"><div class="n">…</div><div class="t">加载中</div></div></div>
 
 <h2>四策略 × 四桶对照(每格 recall@5 / recall@10 / mrr,行最优绿色)</h2>
@@ -123,6 +128,17 @@ async function fetchJson(url, ms = 25000) {
     if (!r.ok) throw new Error("HTTP " + r.status + (r.status === 409 ? " (已有评估在跑)" : ""));
     return await r.json();
   } finally { clearTimeout(timer); }
+}
+
+function renderModels(d) {
+  const box = document.getElementById("model-strip");
+  if (!d.models) { box.style.display = "none"; return; }
+  box.style.display = "flex";
+  box.innerHTML = [
+    ["裁判 / 生成", d.models.judge],
+    ["重排", d.models.rerank],
+    ["嵌入", d.models.embed],
+  ].map(([t, m]) => `<span class="chip"><b>${esc(t)}:</b> ${esc(m)}</span>`).join("");
 }
 
 function renderSummary(d) {
@@ -307,6 +323,7 @@ async function loadReport() {
   try {
     const d = await fetchJson("/api/rag-eval/report");
     _lastReport = d;
+    renderModels(d);
     renderSummary(d); renderMatrix(d); renderLegend();
     renderQualityTabs(); renderQuality();
     renderFaith(d);

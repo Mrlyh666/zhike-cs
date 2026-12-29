@@ -17,11 +17,18 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException
 
 from app.core import jobs
+from app.core.config import Settings
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
 REPORT_DIR = Path(__file__).resolve().parents[2] / "evals" / "reports"
+
+
+def _models() -> dict:
+    """评估链路三个模型角色(读时现取,换 .env 即变):裁判=生成+Faithfulness 自判主模型。"""
+    s = Settings()
+    return {"judge": s.model_name, "rerank": s.rerank_model, "embed": s.embed_model}
 
 
 def _latest_report_path() -> Path | None:
@@ -35,14 +42,17 @@ def rag_eval_report() -> dict:
     """最新评估报告;从未跑过 → available:false(页面显示引导,不报错)。"""
     path = _latest_report_path()
     if path is None:
-        return {"available": False, "detail": "尚无评估产物,点右上角「重跑评估」生成"}
+        return {"available": False, "detail": "尚无评估产物,点右上角「重跑评估」生成",
+                "models": _models()}
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except Exception as exc:  # noqa: BLE001 —— 畸形产物不阻塞页面
         logger.warning("评估产物解析失败 %s: %s", path.name, exc)
-        return {"available": False, "detail": f"最新产物解析失败({path.name})"}
+        return {"available": False, "detail": f"最新产物解析失败({path.name})",
+                "models": _models()}
     data["available"] = True
     data["report_file"] = path.name
+    data["models"] = _models()
     return data
 
 

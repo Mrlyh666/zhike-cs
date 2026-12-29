@@ -26,6 +26,19 @@ def test_report_missing_available_false(client):
     assert "重跑评估" in d["detail"]
 
 
+def test_report_includes_model_roles(client):
+    """report 无论有无产物都带 models 三角色(裁判/重排/嵌入),值与 Settings 一致。"""
+    from app.core.config import Settings
+
+    s = Settings()
+    d = client.get("/api/rag-eval/report").json()
+    assert d["models"] == {
+        "judge": s.model_name,
+        "rerank": s.rerank_model,
+        "embed": s.embed_model,
+    }
+
+
 def test_report_reads_latest_json(client, tmp_path):
     """手写一份产物 JSON → report 读到且透出 available:true/dataset_size。"""
     (tmp_path / "ch04_20261101.json").write_text(json.dumps(
